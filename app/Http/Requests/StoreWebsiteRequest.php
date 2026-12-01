@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Domain;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
@@ -68,6 +69,19 @@ class StoreWebsiteRequest extends FormRequest
             }
         }
 
+        if ($this->has('domain')) {
+            $domain = trim((string) $this->input('domain'));
+            $domain = (string) preg_replace('#^https?://#i', '', $domain);
+            $domain = rtrim($domain, '/');
+            $merge['domain'] = strtolower($domain);
+        }
+
+        if (! $this->has('protocol')) {
+            $merge['protocol'] = Domain::PROTOCOL_HTTPS;
+        } else {
+            $merge['protocol'] = strtolower(trim((string) $this->input('protocol')));
+        }
+
         if ($this->has('status_submitted')) {
             $merge['status'] = $this->boolean('status') ? 1 : 0;
         } elseif ($this->has('status')) {
@@ -91,7 +105,8 @@ class StoreWebsiteRequest extends FormRequest
             'template_id' => ['nullable', 'integer', 'exists:templates,id'],
             'theme_id' => ['nullable', 'integer', 'exists:themes,id'],
             'website_name' => ['required', 'string', 'max:255'],
-            'domain' => ['required', 'string', 'max:255', 'unique:websites,domain'],
+            'domain' => ['required', 'string', 'max:255', 'unique:websites,domain', 'unique:domains,domain'],
+            'protocol' => ['required', 'string', Rule::in(Domain::PROTOCOLS)],
             'description' => ['nullable', 'string'],
             'notes' => ['nullable', 'string'],
             'status' => ['sometimes', 'integer', 'in:0,1'],
@@ -127,6 +142,8 @@ class StoreWebsiteRequest extends FormRequest
             'website_name.required' => 'The website name is required.',
             'domain.required' => 'The domain name is required.',
             'domain.unique' => 'This domain is already registered with another website.',
+            'protocol.required' => 'The protocol is required.',
+            'protocol.in' => 'The protocol must be either http or https.',
             'provider.required' => 'A hosting provider is required.',
             'db_name.required' => 'A database name is required when connecting to an existing database.',
             'db_name.regex' => 'The database name may only contain alphanumeric characters and underscores.',

@@ -66,10 +66,11 @@
                     </div>
                     <div class="col-12 col-sm-6">
                         <div style="font-size:0.75rem;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--cbh-neutral-400);margin-bottom:0.25rem;">Primary Domain</div>
-                        <a href="https://{{ $website->domain }}" target="_blank" rel="noopener noreferrer" class="cbh-domain" style="text-decoration:none;">
+                        <a href="{{ $website->url }}" target="_blank" rel="noopener noreferrer" class="cbh-domain" style="text-decoration:none;">
                             {{ $website->domain }}
                             <i class="bi bi-box-arrow-up-right" style="font-size:0.65rem;opacity:0.7;"></i>
                         </a>
+                        <span class="cbh-badge cbh-badge-neutral" style="font-size:0.7rem;margin-left:0.25rem;">{{ strtoupper($website->protocol) }}</span>
                     </div>
                     <div class="col-12 col-sm-6">
                         <div style="font-size:0.75rem;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--cbh-neutral-400);margin-bottom:0.25rem;">Hosting Provider</div>

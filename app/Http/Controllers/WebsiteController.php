@@ -102,7 +102,8 @@ class WebsiteController extends Controller
     ): RedirectResponse {
         $data = $request->validated();
         $themeId = $data['theme_id'] ?? null;
-        unset($data['theme_id']);
+        $protocol = $data['protocol'] ?? Domain::PROTOCOL_HTTPS;
+        unset($data['theme_id'], $data['protocol']);
 
         $tenantDbMode = $data['tenant_db_mode'] ?? null;
         $driver = (string) ($data['driver'] ?? config('database.default', 'mysql'));
@@ -131,7 +132,7 @@ class WebsiteController extends Controller
         );
 
         // Safely persist website, theme setting, and primary domain within a transaction
-        $website = DB::transaction(function () use ($data, $themeId, $selectedPages) {
+        $website = DB::transaction(function () use ($data, $themeId, $protocol, $selectedPages) {
             $website = Website::create($data);
 
             // Attach theme configuration if selected
@@ -144,11 +145,12 @@ class WebsiteController extends Controller
                 ]);
             }
 
-            // Ensure bare domain record is created in domains table
+            // Ensure bare domain record is created in domains table with selected protocol
             Domain::firstOrCreate(
                 ['domain' => $website->domain],
                 [
                     'tenant_id' => $website->id,
+                    'protocol' => $protocol,
                     'is_primary' => true,
                     'ssl_enabled' => false,
                     'status' => 1,
@@ -225,7 +227,7 @@ class WebsiteController extends Controller
      */
     public function show(Website $website): View
     {
-        $website->load(['customer', 'template', 'domains', 'pages', 'themeSettings.theme', 'settings', 'metadata', 'databaseConnection']);
+        $website->load(['customer', 'template', 'primaryDomain', 'domains', 'pages', 'themeSettings.theme', 'settings', 'metadata', 'databaseConnection']);
         $allThemes = Theme::where('status', 1)->orderBy('theme_name')->get();
 
         return view('websites.show', compact('website', 'allThemes'));
@@ -236,6 +238,7 @@ class WebsiteController extends Controller
      */
     public function edit(Website $website): View
     {
+        $website->load('primaryDomain');
         $customers = Customer::orderBy('name')->get();
         $themes = Theme::where('status', 1)->orderBy('theme_name')->get();
         $templates = Template::where('status', 1)->orderBy('template_name')->get();
@@ -252,20 +255,79 @@ class WebsiteController extends Controller
     {
         $data = $request->validated();
         $themeId = $data['theme_id'] ?? null;
-        unset($data['theme_id']);
+        $protocol = $data['protocol'] ?? null;
+        unset($data['theme_id'], $data['protocol']);
 
-        $website->update($data);
+        DB::transaction(function () use ($website, $data, $themeId, $protocol): void {
+            $website->update($data);
 
-        if ($themeId) {
-            WebsiteThemeSetting::updateOrCreate(
-                ['website_id' => $website->id, 'setting_key' => 'active_theme'],
-                ['theme_id' => (int) $themeId, 'setting_value' => 'active']
-            );
-        }
+            if ($themeId) {
+                WebsiteThemeSetting::updateOrCreate(
+                    ['website_id' => $website->id, 'setting_key' => 'active_theme'],
+                    ['theme_id' => (int) $themeId, 'setting_value' => 'active']
+                );
+            }
+
+            $this->syncPrimaryDomain($website, $website->domain, $protocol);
+        });
 
         return redirect()
             ->route('websites.show', $website)
             ->with('success', "Website '{$website->website_name}' updated successfully.");
+    }
+
+    /**
+     * Synchronize the website's primary domain record without duplicating or resetting existing SSL status.
+     */
+    protected function syncPrimaryDomain(Website $website, string $domainName, ?string $protocol): void
+    {
+        $matchingDomain = Domain::where('tenant_id', $website->id)
+            ->where('domain', $domainName)
+            ->first();
+
+        if ($matchingDomain) {
+            if (! $matchingDomain->is_primary) {
+                Domain::where('tenant_id', $website->id)
+                    ->where('id', '!=', $matchingDomain->id)
+                    ->update(['is_primary' => false]);
+                $matchingDomain->is_primary = true;
+            }
+
+            if ($protocol !== null) {
+                $matchingDomain->protocol = $protocol;
+            }
+
+            if ($matchingDomain->isDirty()) {
+                $matchingDomain->save();
+            }
+
+            return;
+        }
+
+        $primaryDomain = Domain::where('tenant_id', $website->id)
+            ->where('is_primary', true)
+            ->first();
+
+        if ($primaryDomain) {
+            $primaryDomain->domain = $domainName;
+
+            if ($protocol !== null) {
+                $primaryDomain->protocol = $protocol;
+            }
+
+            $primaryDomain->save();
+
+            return;
+        }
+
+        Domain::create([
+            'tenant_id' => $website->id,
+            'domain' => $domainName,
+            'protocol' => $protocol ?? Domain::PROTOCOL_HTTPS,
+            'is_primary' => true,
+            'ssl_enabled' => false,
+            'status' => 1,
+        ]);
     }
 
     /**

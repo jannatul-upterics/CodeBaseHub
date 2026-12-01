@@ -125,6 +125,7 @@ class WebsiteSeeder extends Seeder
                 ['domain' => $website->domain],
                 [
                     'tenant_id' => $website->id,
+                    'protocol' => Domain::PROTOCOL_HTTPS,
                     'is_primary' => true,
                     'ssl_enabled' => true,
                     'verified_at' => now(),
@@ -169,7 +170,7 @@ class WebsiteSeeder extends Seeder
                 [
                     'meta_title' => $website->website_name.' | Official Site',
                     'meta_description' => $website->description,
-                    'canonical_url' => 'https://'.$website->domain,
+                    'canonical_url' => $website->url,
                     'robots' => 'index, follow',
                 ]
             );

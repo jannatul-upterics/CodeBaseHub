@@ -17,6 +17,8 @@ class WebsiteMetadataController extends Controller
      */
     public function index(Website $website, Request $request): View
     {
+        $website->loadMissing('primaryDomain');
+
         // Website-level default metadata
         $websiteMeta = $website->metadata()->whereNull('page_id')->first();
 

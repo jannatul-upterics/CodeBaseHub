@@ -69,6 +69,24 @@
                         @enderror
                     </div>
 
+                    {{-- Protocol --}}
+                    <div class="cbh-form-group">
+                        <label for="protocol" class="cbh-label">
+                            Protocol <span class="required">*</span>
+                        </label>
+                        <select id="protocol"
+                                name="protocol"
+                                class="cbh-select {{ $errors->has('protocol') ? 'is-invalid' : '' }}"
+                                required>
+                            <option value="https" {{ old('protocol', 'https') === 'https' ? 'selected' : '' }}>HTTPS (https://)</option>
+                            <option value="http" {{ old('protocol', 'https') === 'http' ? 'selected' : '' }}>HTTP (http://)</option>
+                        </select>
+                        <p class="cbh-field-hint">Select the protocol used when generating URLs and previews for this website.</p>
+                        @error('protocol')
+                            <p class="cbh-field-error">{{ $message }}</p>
+                        @enderror
+                    </div>
+
                     {{-- Description --}}
                     <div class="cbh-form-group">
                         <label for="description" class="cbh-label">Description</label>

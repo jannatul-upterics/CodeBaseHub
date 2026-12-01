@@ -21,6 +21,7 @@ class DomainFactory extends Factory
         return [
             'tenant_id' => Website::factory(),
             'domain' => fake()->unique()->domainName(),
+            'protocol' => Domain::PROTOCOL_HTTPS,
             'verified_at' => fake()->boolean(70) ? now() : null,
             'is_primary' => false,
             'ssl_enabled' => fake()->boolean(80),

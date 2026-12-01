@@ -29,6 +29,7 @@
             </div>
             <p class="cbh-page-subtitle">
                 <span class="cbh-domain">{{ $website->domain }}</span>
+                <span class="cbh-badge cbh-badge-neutral" style="font-size:0.7rem;">{{ strtoupper($website->protocol) }}</span>
                 &middot;
                 <span class="cbh-provider">
                     <i class="bi bi-cloud"></i>
@@ -44,7 +45,7 @@
         </div>
     </div>
     <div style="display:flex;align-items:center;gap:0.5rem;">
-        <a href="https://{{ $website->domain }}" target="_blank" rel="noopener noreferrer" class="cbh-btn cbh-btn-secondary">
+        <a href="{{ $website->url }}" target="_blank" rel="noopener noreferrer" class="cbh-btn cbh-btn-secondary">
             <i class="bi bi-box-arrow-up-right"></i>
             Visit Site
         </a>

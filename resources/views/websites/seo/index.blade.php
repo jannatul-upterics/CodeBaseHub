@@ -65,7 +65,7 @@
                             <input type="url"
                                    id="canonical_url"
                                    name="canonical_url"
-                                   value="{{ old('canonical_url', $websiteMeta?->canonical_url ?? 'https://' . $website->domain) }}"
+                                   value="{{ old('canonical_url', $websiteMeta?->canonical_url ?? $website->url) }}"
                                    class="cbh-input font-monospace @error('canonical_url') is-invalid @enderror"
                                    placeholder="https://example.com">
                             @error('canonical_url')
@@ -123,7 +123,7 @@
                 <div style="background:#fff; border-radius:8px; padding:1.25rem; border:1px solid var(--cbh-border); max-width:560px;">
                     <div style="font-size:0.75rem; color:#202124; display:flex; align-items:center; gap:0.35rem; margin-bottom:0.25rem;">
                         <span style="display:inline-block; width:16px; height:16px; border-radius:50%; background:#e2e8f0; text-align:center; font-size:10px; line-height:16px;">🌐</span>
-                        <span class="font-monospace text-muted">{{ $websiteMeta?->canonical_url ?? 'https://' . $website->domain }}</span>
+                        <span class="font-monospace text-muted">{{ $websiteMeta?->canonical_url ?? $website->url }}</span>
                     </div>
                     <div style="font-size:1.15rem; font-weight:500; color:#1a0dab; line-height:1.3; margin-bottom:0.35rem;">
                         {{ $websiteMeta?->meta_title ?? $website->website_name }}
@@ -212,7 +212,7 @@
                                 <input type="url"
                                        id="page_canonical_url"
                                        name="canonical_url"
-                                       value="{{ old('canonical_url', $selectedPageMeta?->canonical_url ?? 'https://' . $website->domain . '/' . $selectedPage->slug) }}"
+                                       value="{{ old('canonical_url', $selectedPageMeta?->canonical_url ?? $website->buildUrl($selectedPage->slug)) }}"
                                        class="cbh-input font-monospace"
                                        placeholder="https://example.com/page">
                             </div>

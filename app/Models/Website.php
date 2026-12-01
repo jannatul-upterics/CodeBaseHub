@@ -257,6 +257,55 @@ class Website extends Model implements Tenant
     }
 
     /**
+     * Resolve the saved protocol from the website's primary domain, defaulting to HTTPS.
+     */
+    public function getProtocolAttribute(): string
+    {
+        $primary = $this->resolvePrimaryDomainRecord();
+
+        return $primary ? $primary->resolvedProtocol() : Domain::PROTOCOL_HTTPS;
+    }
+
+    /**
+     * Build a full URL for this website using the saved protocol.
+     */
+    public function buildUrl(string $path = ''): string
+    {
+        $baseUrl = $this->protocol.'://'.$this->domain;
+        $trimmedPath = ltrim($path, '/');
+
+        return $trimmedPath !== '' ? $baseUrl.'/'.$trimmedPath : $baseUrl;
+    }
+
+    /**
+     * Get the base URL attribute for this website.
+     */
+    public function getUrlAttribute(): string
+    {
+        return $this->buildUrl();
+    }
+
+    /**
+     * Retrieve the primary domain record without triggering duplicate queries when already loaded.
+     */
+    protected function resolvePrimaryDomainRecord(): ?Domain
+    {
+        if ($this->relationLoaded('primaryDomain')) {
+            $primary = $this->getRelation('primaryDomain');
+
+            return $primary instanceof Domain ? $primary : null;
+        }
+
+        if ($this->relationLoaded('domains')) {
+            $primary = $this->getRelation('domains')->firstWhere('is_primary', true);
+
+            return $primary instanceof Domain ? $primary : null;
+        }
+
+        return $this->primaryDomain()->first();
+    }
+
+    /**
      * Provide backwards-compatible accessor for template_name.
      */
     /**

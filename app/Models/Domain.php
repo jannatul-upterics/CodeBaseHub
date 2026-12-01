@@ -15,12 +15,35 @@ class Domain extends Model implements DomainContract
     /** @use HasFactory<DomainFactory> */
     use CentralConnection, ConvertsDomainsToLowercase, HasFactory;
 
+    public const PROTOCOL_HTTP = 'http';
+
+    public const PROTOCOL_HTTPS = 'https';
+
+    /**
+     * Supported protocols for domain URLs.
+     *
+     * @var list<string>
+     */
+    public const PROTOCOLS = [
+        self::PROTOCOL_HTTP,
+        self::PROTOCOL_HTTPS,
+    ];
+
     /**
      * The table associated with the model.
      *
      * @var string
      */
     protected $table = 'domains';
+
+    /**
+     * The model's default attribute values.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'protocol' => self::PROTOCOL_HTTPS,
+    ];
 
     /**
      * The attributes that are mass assignable.
@@ -30,6 +53,7 @@ class Domain extends Model implements DomainContract
     protected $fillable = [
         'tenant_id',
         'domain',
+        'protocol',
         'verified_at',
         'is_primary',
         'ssl_enabled',
@@ -72,5 +96,34 @@ class Domain extends Model implements DomainContract
     public function website(): BelongsTo
     {
         return $this->tenant();
+    }
+
+    /**
+     * Resolve the normalized protocol for this domain, defaulting to HTTPS.
+     */
+    public function resolvedProtocol(): string
+    {
+        $protocol = strtolower(trim((string) $this->protocol));
+
+        return in_array($protocol, self::PROTOCOLS, true) ? $protocol : self::PROTOCOL_HTTPS;
+    }
+
+    /**
+     * Build a full URL for this domain using its configured protocol.
+     */
+    public function buildUrl(string $path = ''): string
+    {
+        $baseUrl = $this->resolvedProtocol().'://'.$this->domain;
+        $trimmedPath = ltrim($path, '/');
+
+        return $trimmedPath !== '' ? $baseUrl.'/'.$trimmedPath : $baseUrl;
+    }
+
+    /**
+     * Get the base URL attribute for this domain.
+     */
+    public function getUrlAttribute(): string
+    {
+        return $this->buildUrl();
     }
 }

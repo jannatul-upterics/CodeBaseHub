@@ -136,7 +136,7 @@
 
                         {{-- Domain --}}
                         <td>
-                            <a href="https://{{ $website->domain }}"
+                            <a href="{{ $website->url }}"
                                target="_blank"
                                rel="noopener noreferrer"
                                class="cbh-domain"
@@ -144,6 +144,7 @@
                                 {{ $website->domain }}
                                 <i class="bi bi-box-arrow-up-right" style="font-size:0.65rem;opacity:0.7;"></i>
                             </a>
+                            <span class="cbh-badge cbh-badge-neutral" style="font-size:0.65rem;margin-left:0.25rem;">{{ strtoupper($website->protocol) }}</span>
                         </td>
 
                         {{-- Customer --}}
