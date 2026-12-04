@@ -3,9 +3,9 @@
 namespace App\Models;
 
 use Database\Factories\PageFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -128,6 +128,7 @@ class Page extends Model
     {
         return $this->hasMany(Page::class, 'master_page_id');
     }
+
     /**
      * Scope a query to only include active (non‑deleted) pages.
      *
@@ -140,4 +141,3 @@ class Page extends Model
         return $query;
     }
 }
-

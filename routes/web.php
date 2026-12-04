@@ -12,6 +12,7 @@ use App\Http\Controllers\TemplateController;
 use App\Http\Controllers\TenantPageController;
 use App\Http\Controllers\ThemeController;
 use App\Http\Controllers\WebsiteController;
+use App\Http\Controllers\WebsiteDatabaseController;
 use App\Http\Controllers\WebsiteDomainController;
 use App\Http\Controllers\WebsiteMediaController;
 use App\Http\Controllers\WebsiteMetadataController;
@@ -39,6 +40,7 @@ Route::middleware('auth')->group(function () {
     // 3. Websites
     Route::post('/websites/test-database-connection', [WebsiteController::class, 'testDatabaseConnection'])->name('websites.test_database');
     Route::post('/websites/{website}/retry-provisioning', [WebsiteController::class, 'retryProvisioning'])->name('websites.retry_provisioning');
+    Route::patch('/websites/{website}/status', [WebsiteController::class, 'updateStatus'])->name('websites.status');
     Route::resource('websites', WebsiteController::class);
     Route::post('/websites/{website}/theme', [WebsiteController::class, 'assignTheme'])->name('websites.theme');
 
@@ -72,9 +74,16 @@ Route::middleware('auth')->group(function () {
         Route::get('/domains', [WebsiteDomainController::class, 'index'])->name('domains.index');
         Route::post('/domains', [WebsiteDomainController::class, 'store'])->name('domains.store');
         Route::put('/domains/{domain}', [WebsiteDomainController::class, 'update'])->name('domains.update');
+        Route::patch('/domains/{domain}/status', [WebsiteDomainController::class, 'updateStatus'])->name('domains.status');
         Route::delete('/domains/{domain}', [WebsiteDomainController::class, 'destroy'])->name('domains.destroy');
         Route::post('/domains/{domain}/primary', [WebsiteDomainController::class, 'makePrimary'])->name('domains.primary');
         Route::post('/domains/{domain}/verify', [WebsiteDomainController::class, 'verifyDnsSsl'])->name('domains.verify');
+
+        // Database Management
+        Route::get('/database', [WebsiteDatabaseController::class, 'index'])->name('database.index');
+        Route::put('/database', [WebsiteDatabaseController::class, 'update'])->name('database.update');
+        Route::post('/database/test', [WebsiteDatabaseController::class, 'test'])->name('database.test');
+        Route::post('/database/rotate', [WebsiteDatabaseController::class, 'rotate'])->name('database.rotate');
 
         // Media Library
         Route::get('/media', [WebsiteMediaController::class, 'index'])->name('media.index');
@@ -99,6 +108,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/media/file/{media}', [MediaController::class, 'showFile'])->name('media.file');
 
     // 4. Themes
+    Route::get('/themes/{theme}/preview', [ThemeController::class, 'preview'])->name('themes.preview');
     Route::resource('themes', ThemeController::class);
 
     // 5. Templates

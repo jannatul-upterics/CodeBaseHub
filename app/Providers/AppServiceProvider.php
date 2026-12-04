@@ -8,6 +8,9 @@ use App\Models\PageSection;
 use App\Observers\MetadataObserver;
 use App\Observers\PageObserver;
 use App\Observers\PageSectionObserver;
+use App\Services\DatabaseDriverManager;
+use App\Services\DomainResolutionService;
+use App\Services\DomainVerificationService;
 use App\Services\PageSyncService;
 use App\Services\WebsiteProvisioningService;
 use Illuminate\Pagination\Paginator;
@@ -20,8 +23,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->singleton(DatabaseDriverManager::class);
         $this->app->singleton(WebsiteProvisioningService::class);
         $this->app->singleton(PageSyncService::class);
+        $this->app->singleton(DomainResolutionService::class);
+        $this->app->singleton(DomainVerificationService::class);
     }
 
     /**

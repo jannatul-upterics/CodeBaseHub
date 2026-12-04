@@ -1,0 +1,283 @@
+/* ==========================================================================
+   CodeBaseHub Gothic Theme — Dark Architectural Serif Design System
+   ========================================================================== */
+
+:root,
+[data-theme="gothic"] {
+    --cbh-theme-primary: #8b1e3f;
+    --cbh-theme-secondary: #2b182e;
+    --cbh-theme-accent: #c9a227;
+    --cbh-theme-bg: #100c14;
+    --cbh-theme-surface: #1b1422;
+    --cbh-theme-text: #f3ece2;
+    --cbh-theme-muted: #b7aab9;
+    --cbh-theme-border: #47304f;
+    --cbh-theme-font-heading: 'Cinzel', Georgia, 'Times New Roman', serif;
+    --cbh-theme-font-body: 'Cormorant Garamond', Georgia, serif;
+    --cbh-theme-container-width: 1140px;
+    --cbh-theme-section-spacing: 4.5rem;
+    --cbh-theme-btn-radius: 2px;
+    --cbh-theme-card-radius: 4px;
+}
+
+.theme-gothic {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--cbh-theme-bg);
+    background-image:
+        radial-gradient(circle at 50% 0%, rgba(139, 30, 63, 0.22), transparent 55%),
+        radial-gradient(circle at 15% 85%, rgba(201, 162, 39, 0.08), transparent 45%);
+    color: var(--cbh-theme-text);
+    font-family: var(--cbh-theme-font-body);
+    font-size: 1.125rem;
+    line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+}
+
+.theme-gothic .cbh-container {
+    width: 100%;
+    max-width: var(--cbh-theme-container-width);
+    margin: 0 auto;
+    padding: 0 1.5rem;
+}
+
+.theme-gothic.layout-fluid .cbh-container {
+    max-width: 94%;
+}
+
+.theme-gothic.layout-narrow .cbh-container {
+    max-width: 880px;
+}
+
+/* Typography */
+.theme-gothic h1,
+.theme-gothic h2,
+.theme-gothic h3,
+.theme-gothic h4 {
+    font-family: var(--cbh-theme-font-heading);
+    color: var(--cbh-theme-text);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-weight: 700;
+    line-height: 1.2;
+    margin-top: 0;
+}
+
+.theme-gothic .cbh-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-family: var(--cbh-theme-font-heading);
+    font-size: 0.75rem;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--cbh-theme-accent);
+    margin-bottom: 1rem;
+}
+
+.theme-gothic .cbh-eyebrow::before,
+.theme-gothic .cbh-eyebrow::after {
+    content: '◆';
+    font-size: 0.65rem;
+    opacity: 0.8;
+}
+
+/* Navbar */
+.theme-gothic .cbh-navbar {
+    background: rgba(16, 12, 20, 0.94);
+    border-bottom: 3px double var(--cbh-theme-border);
+    padding: 1.1rem 0;
+}
+
+.theme-gothic .cbh-navbar.is-sticky {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    backdrop-filter: blur(8px);
+}
+
+.theme-gothic .cbh-navbar-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem;
+    flex-wrap: wrap;
+}
+
+.theme-gothic .cbh-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+    color: var(--cbh-theme-text);
+    text-decoration: none;
+    font-family: var(--cbh-theme-font-heading);
+    font-size: 1.25rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.theme-gothic .cbh-brand-crest {
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--cbh-theme-accent);
+    color: var(--cbh-theme-accent);
+    transform: rotate(45deg);
+    font-size: 0.85rem;
+}
+
+.theme-gothic .cbh-brand-crest span {
+    transform: rotate(-45deg);
+}
+
+.theme-gothic .cbh-nav-links {
+    display: flex;
+    align-items: center;
+    gap: 1.75rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.theme-gothic .cbh-nav-links a {
+    color: var(--cbh-theme-muted);
+    text-decoration: none;
+    font-family: var(--cbh-theme-font-heading);
+    font-size: 0.78rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    transition: color 0.2s ease;
+}
+
+.theme-gothic .cbh-nav-links a:hover {
+    color: var(--cbh-theme-accent);
+}
+
+/* Hero */
+.theme-gothic .cbh-hero {
+    padding: var(--cbh-theme-section-spacing) 0;
+    border-bottom: 1px solid var(--cbh-theme-border);
+}
+
+.theme-gothic .cbh-hero-frame {
+    position: relative;
+    background: linear-gradient(160deg, var(--cbh-theme-surface), var(--cbh-theme-bg));
+    border: 3px double var(--cbh-theme-border);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba(201, 162, 39, 0.18);
+    padding: 4rem 3rem;
+    text-align: center;
+    border-radius: var(--cbh-theme-card-radius);
+}
+
+.theme-gothic .cbh-hero-title {
+    font-size: clamp(2.1rem, 4.5vw, 3.6rem);
+    margin-bottom: 1.25rem;
+    text-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+}
+
+.theme-gothic .cbh-hero-subtitle {
+    max-width: 680px;
+    margin: 0 auto 2rem;
+    color: var(--cbh-theme-muted);
+    font-size: 1.3rem;
+}
+
+.theme-gothic .cbh-ornament-rule {
+    width: 140px;
+    height: 1px;
+    margin: 1.5rem auto;
+    background: linear-gradient(90deg, transparent, var(--cbh-theme-accent), transparent);
+}
+
+/* Buttons */
+.theme-gothic .cbh-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.85rem 2rem;
+    font-family: var(--cbh-theme-font-heading);
+    font-size: 0.8rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    text-decoration: none;
+    border-radius: var(--cbh-theme-btn-radius);
+    transition: all 0.22s ease;
+    cursor: pointer;
+}
+
+.theme-gothic .cbh-btn-primary {
+    background-color: var(--cbh-theme-primary);
+    color: #ffffff;
+    border: 1px solid var(--cbh-theme-accent);
+    box-shadow: inset 0 0 0 2px rgba(201, 162, 39, 0.25);
+}
+
+.theme-gothic .cbh-btn-primary:hover {
+    background-color: var(--cbh-theme-accent);
+    color: #120d16;
+}
+
+.theme-gothic .cbh-btn-secondary {
+    background: transparent;
+    color: var(--cbh-theme-accent);
+    border: 1px solid var(--cbh-theme-border);
+}
+
+.theme-gothic .cbh-btn-secondary:hover {
+    border-color: var(--cbh-theme-accent);
+}
+
+/* Sections & Cards */
+.theme-gothic .cbh-section {
+    padding: calc(var(--cbh-theme-section-spacing) * 0.85) 0;
+}
+
+.theme-gothic .cbh-section-panel {
+    background: var(--cbh-theme-surface);
+    border: 1px solid var(--cbh-theme-border);
+    border-left: 4px solid var(--cbh-theme-accent);
+    padding: 2.5rem;
+    border-radius: var(--cbh-theme-card-radius);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+.theme-gothic .cbh-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 1.75rem;
+    margin-top: 2rem;
+}
+
+.theme-gothic .cbh-card {
+    background: linear-gradient(180deg, var(--cbh-theme-surface), rgba(16, 12, 20, 0.92));
+    border: 1px solid var(--cbh-theme-border);
+    box-shadow: inset 0 1px 0 rgba(201, 162, 39, 0.16), 0 14px 32px rgba(0, 0, 0, 0.45);
+    padding: 2rem;
+    border-radius: var(--cbh-theme-card-radius);
+    position: relative;
+}
+
+.theme-gothic .cbh-card-title {
+    font-size: 1.05rem;
+    color: var(--cbh-theme-accent);
+    margin-bottom: 0.75rem;
+}
+
+.theme-gothic .cbh-card-text {
+    color: var(--cbh-theme-muted);
+    margin: 0;
+}
+
+/* Footer */
+.theme-gothic .cbh-footer {
+    margin-top: 4rem;
+    border-top: 3px double var(--cbh-theme-border);
+    background: rgba(10, 7, 13, 0.95);
+    padding: 2.75rem 0;
+    text-align: center;
+    color: var(--cbh-theme-muted);
+    font-size: 0.95rem;
+}

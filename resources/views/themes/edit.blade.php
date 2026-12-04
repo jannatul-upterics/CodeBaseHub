@@ -113,11 +113,17 @@
                         @enderror
                     </div>
 
+                    @include('themes.partials.appearance-editor', ['theme' => $theme])
+
                     <div class="d-flex align-items-center gap-2 pt-2 border-top">
                         <button type="submit" class="cbh-btn cbh-btn-primary">
                             <i class="bi bi-check-lg"></i>
                             Update Theme
                         </button>
+                        <a href="{{ route('themes.preview', $theme) }}" class="cbh-btn cbh-btn-secondary">
+                            <i class="bi bi-eye"></i>
+                            Live Preview
+                        </a>
                         <a href="{{ route('themes.show', $theme) }}" class="cbh-btn cbh-btn-secondary">
                             Cancel
                         </a>

@@ -4,6 +4,4 @@ namespace App\Exceptions;
 
 use Exception;
 
-class WebsiteProvisioningException extends Exception
-{
-}
+class WebsiteProvisioningException extends Exception {}

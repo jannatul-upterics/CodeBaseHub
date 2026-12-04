@@ -2,7 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\NormalizesWebsiteInput;
 use App\Models\Domain;
+use App\Models\Website;
+use App\Services\DatabaseDriverManager;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
@@ -10,12 +13,14 @@ use Illuminate\Validation\Rule;
 
 class StoreWebsiteRequest extends FormRequest
 {
+    use NormalizesWebsiteInput;
+
     /**
      * Determine if the user is authorized to make this request.
      */
     public function authorize(): bool
     {
-        return Auth::check();
+        return Auth::check() && ($this->user()?->can('create', Website::class) ?? false);
     }
 
     /**
@@ -69,24 +74,7 @@ class StoreWebsiteRequest extends FormRequest
             }
         }
 
-        if ($this->has('domain')) {
-            $domain = trim((string) $this->input('domain'));
-            $domain = (string) preg_replace('#^https?://#i', '', $domain);
-            $domain = rtrim($domain, '/');
-            $merge['domain'] = strtolower($domain);
-        }
-
-        if (! $this->has('protocol')) {
-            $merge['protocol'] = Domain::PROTOCOL_HTTPS;
-        } else {
-            $merge['protocol'] = strtolower(trim((string) $this->input('protocol')));
-        }
-
-        if ($this->has('status_submitted')) {
-            $merge['status'] = $this->boolean('status') ? 1 : 0;
-        } elseif ($this->has('status')) {
-            $merge['status'] = (int) $this->input('status');
-        }
+        $merge = array_merge($merge, $this->normalizedWebsiteFields(Domain::PROTOCOL_HTTPS));
 
         if (! empty($merge)) {
             $this->merge($merge);
@@ -105,7 +93,14 @@ class StoreWebsiteRequest extends FormRequest
             'template_id' => ['nullable', 'integer', 'exists:templates,id'],
             'theme_id' => ['nullable', 'integer', 'exists:themes,id'],
             'website_name' => ['required', 'string', 'max:255'],
-            'domain' => ['required', 'string', 'max:255', 'unique:websites,domain', 'unique:domains,domain'],
+            'domain' => [
+                'required',
+                'string',
+                'max:255',
+                'regex:/^(?!:\/\/)([a-zA-Z0-9-_]+\.)+[a-zA-Z]{2,}$/',
+                'unique:websites,domain',
+                'unique:domains,domain',
+            ],
             'protocol' => ['required', 'string', Rule::in(Domain::PROTOCOLS)],
             'description' => ['nullable', 'string'],
             'notes' => ['nullable', 'string'],
@@ -116,6 +111,7 @@ class StoreWebsiteRequest extends FormRequest
 
             // Tenant Database Configuration
             'tenant_db_mode' => ['nullable', 'string', 'in:create,connect'],
+            'driver' => ['nullable', 'string', Rule::in(DatabaseDriverManager::SUPPORTED_UI_DRIVERS)],
             'db_host' => ['required_with:tenant_db_mode', 'nullable', 'string', 'max:255'],
             'db_port' => ['nullable', 'integer', 'between:1,65535'],
             'db_name' => [
@@ -138,17 +134,11 @@ class StoreWebsiteRequest extends FormRequest
      */
     public function messages(): array
     {
-        return [
-            'website_name.required' => 'The website name is required.',
-            'domain.required' => 'The domain name is required.',
-            'domain.unique' => 'This domain is already registered with another website.',
-            'protocol.required' => 'The protocol is required.',
-            'protocol.in' => 'The protocol must be either http or https.',
-            'provider.required' => 'A hosting provider is required.',
+        return array_merge($this->sharedWebsiteMessages(), [
             'db_name.required' => 'A database name is required when connecting to an existing database.',
             'db_name.regex' => 'The database name may only contain alphanumeric characters and underscores.',
             'db_host.required_with' => 'Database host is required for tenant database configuration.',
             'db_username.required_with' => 'Database username is required for tenant database configuration.',
-        ];
+        ]);
     }
 }

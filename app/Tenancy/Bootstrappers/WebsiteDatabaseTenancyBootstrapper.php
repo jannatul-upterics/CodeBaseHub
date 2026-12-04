@@ -7,9 +7,13 @@ namespace App\Tenancy\Bootstrappers;
 use App\Exceptions\TenantDatabaseConnectionException;
 use App\Models\Website;
 use App\Models\WebsiteDatabaseConnection;
+use App\Services\DatabaseDriverManager;
+use Closure;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use PDO;
 use Stancl\Tenancy\Contracts\TenancyBootstrapper;
 use Stancl\Tenancy\Contracts\Tenant;
 use Stancl\Tenancy\Tenancy;
@@ -76,6 +80,123 @@ class WebsiteDatabaseTenancyBootstrapper implements TenancyBootstrapper
                 $e
             );
         }
+    }
+
+    /**
+     * Configure the named 'tenant' database connection cleanly without duplicating Config/DB calls.
+     *
+     * @param  Website|WebsiteDatabaseConnection|array<string, mixed>  $connection
+     */
+    public function configureConnection(
+        Website|WebsiteDatabaseConnection|array $connection,
+        bool $switchDefault = false
+    ): bool {
+        if ($connection instanceof Website) {
+            $connModel = $connection->databaseConnection;
+            if (! $connModel) {
+                return false;
+            }
+            $connection = $connModel;
+        }
+
+        $tenantConfig = $this->buildConnectionConfig($connection);
+
+        $this->purgeTenantConnection();
+        Config::set('database.connections.tenant', $tenantConfig);
+        DB::reconnect('tenant');
+
+        if ($switchDefault) {
+            $currentDefault = (string) Config::get('database.default');
+            if ($this->centralConnection === null && $currentDefault !== '' && $currentDefault !== 'tenant') {
+                $this->centralConnection = $currentDefault;
+            }
+            Config::set('database.default', 'tenant');
+            DB::setDefaultConnection('tenant');
+        }
+
+        return true;
+    }
+
+    /**
+     * Test database credentials using an isolated temporary connection without disturbing the active tenant.
+     *
+     * @param  WebsiteDatabaseConnection|array<string, mixed>  $connection
+     * @param  (Closure(string, string, int, ?string, string, ?string): PDO)|null  $pdoFactory
+     *
+     * @throws TenantDatabaseConnectionException
+     */
+    public function testTemporaryConnection(
+        WebsiteDatabaseConnection|array $connection,
+        ?Closure $pdoFactory = null
+    ): void {
+        $config = $this->buildConnectionConfig($connection);
+        $driver = (string) ($config['driver'] ?? 'mysql');
+        $host = (string) ($config['host'] ?? '127.0.0.1');
+        $port = (int) ($config['port'] ?? 3306);
+        $database = (string) ($config['database'] ?? '');
+        $username = (string) ($config['username'] ?? '');
+        $rawPassword = (string) ($config['password'] ?? '');
+
+        $websiteStub = new Website;
+        $connectionStub = $connection instanceof WebsiteDatabaseConnection
+            ? $connection
+            : new WebsiteDatabaseConnection([
+                'driver' => $driver,
+                'host' => $host,
+                'port' => $port,
+                'database' => $database,
+                'username' => $username,
+                'password' => $rawPassword,
+            ]);
+
+        $this->validateConnectionDetails($connectionStub, $websiteStub);
+
+        if ($pdoFactory !== null) {
+            try {
+                $pdo = $pdoFactory($driver, $host, $port, $database !== '' ? $database : null, $username, $rawPassword);
+                $pdo->query('SELECT 1');
+
+                return;
+            } catch (Throwable $e) {
+                $sanitized = $this->sanitizeErrorMessage($e->getMessage(), $rawPassword);
+
+                throw new TenantDatabaseConnectionException($sanitized, 0, $e);
+            }
+        }
+
+        app(DatabaseDriverManager::class)->assertLivePdoReady($driver);
+
+        $tempConnectionName = 'tenant_test_'.Str::lower(Str::random(10));
+
+        try {
+            Config::set("database.connections.{$tempConnectionName}", $config);
+            DB::connection($tempConnectionName)->select('SELECT 1');
+        } catch (Throwable $e) {
+            $sanitized = $this->sanitizeErrorMessage($e->getMessage(), $rawPassword);
+
+            throw new TenantDatabaseConnectionException($sanitized, 0, $e);
+        } finally {
+            if (array_key_exists($tempConnectionName, DB::getConnections())) {
+                DB::purge($tempConnectionName);
+            }
+            Config::offsetUnset("database.connections.{$tempConnectionName}");
+        }
+    }
+
+    /**
+     * Safely clear cached 'tenant' connection configuration when credentials change,
+     * without disturbing an unrelated initialized tenant request.
+     */
+    public function clearCachedTenantConnection(int $websiteId): void
+    {
+        if (app()->bound(Tenancy::class)) {
+            $tenancy = app(Tenancy::class);
+            if ($tenancy->initialized && (int) $tenancy->tenant?->getTenantKey() !== $websiteId) {
+                return;
+            }
+        }
+
+        $this->purgeTenantConnection();
     }
 
     /**
@@ -323,13 +444,6 @@ class WebsiteDatabaseTenancyBootstrapper implements TenancyBootstrapper
      */
     protected function sanitizeErrorMessage(string $message, ?string $rawPassword = null): string
     {
-        if ($rawPassword !== null && $rawPassword !== '') {
-            $message = str_replace($rawPassword, '••••••••', $message);
-        }
-
-        $message = (string) preg_replace('/(password|pwd)[=:]\s*([^\s;]+)/i', '$1=••••••••', $message);
-        $message = (string) preg_replace('/:([^:@\/\s]+)@/', ':••••••••@', $message);
-
-        return $message;
+        return app(DatabaseDriverManager::class)->sanitizeErrorMessage($message, $rawPassword);
     }
 }

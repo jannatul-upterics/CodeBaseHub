@@ -6,10 +6,11 @@ use App\Exceptions\WebsiteProvisioningException;
 use App\Http\Middleware\TenantConnection;
 use App\Models\Website;
 use App\Models\WebsiteDatabaseConnection;
+use App\Tenancy\Bootstrappers\WebsiteDatabaseTenancyBootstrapper;
 use Closure;
 use Exception;
 use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use PDO;
@@ -31,6 +32,14 @@ class WebsiteProvisioningService
      * @var (Closure(string, string, int, ?string, string, ?string): PDO)|null
      */
     protected ?Closure $pdoFactory = null;
+
+    public function __construct(
+        protected ?DatabaseDriverManager $driverManager = null,
+        protected ?WebsiteDatabaseTenancyBootstrapper $bootstrapper = null
+    ) {
+        $this->driverManager ??= app(DatabaseDriverManager::class);
+        $this->bootstrapper ??= app(WebsiteDatabaseTenancyBootstrapper::class);
+    }
 
     /**
      * Set a custom PDO factory (useful for tests and mocking server interactions).
@@ -56,15 +65,14 @@ class WebsiteProvisioningService
      */
     public function testConnection(array $config, string $mode = 'create'): array
     {
-        $driver = (string) ($config['driver'] ?? config('database.default', 'mysql'));
+        $driver = $this->driverManager->normalizeDriver($config['driver'] ?? null);
         $host = (string) ($config['host'] ?? '127.0.0.1');
-        $port = (int) ($config['port'] ?? 3306);
+        $port = (int) ($config['port'] ?? $this->driverManager->defaultPort($driver));
         $database = isset($config['database']) && trim((string) $config['database']) !== '' ? trim((string) $config['database']) : null;
         $username = (string) ($config['username'] ?? 'root');
         $password = (string) ($config['password'] ?? '');
 
         try {
-            // 1. Test server connection (without selecting target database)
             $serverPdo = $this->createPdo($driver, $host, $port, null, $username, $password);
             $isSqlite = $this->isSqlite($serverPdo, $driver);
 
@@ -118,11 +126,9 @@ class WebsiteProvisioningService
                 ];
             }
 
-            // Test connection directly to the target database and verify permissions
             $dbPdo = $this->createPdo($driver, $host, $port, $resolvedDb, $username, $password);
             $this->verifyUserPermissions($dbPdo, $driver);
 
-            // Check for required tenant tables
             $existingTables = $this->getExistingTables($dbPdo, $resolvedDb, $driver);
             $missingTables = array_values(array_diff(self::REQUIRED_TENANT_TABLES, $existingTables));
 
@@ -146,14 +152,302 @@ class WebsiteProvisioningService
         } catch (PDOException $e) {
             return [
                 'success' => false,
-                'message' => $this->sanitizeErrorMessage($e->getMessage()),
+                'message' => $this->sanitizeErrorMessage($e->getMessage(), $password),
             ];
         } catch (Throwable $e) {
             return [
                 'success' => false,
-                'message' => $this->sanitizeErrorMessage($e->getMessage()),
+                'message' => $this->sanitizeErrorMessage($e->getMessage(), $password),
             ];
         }
+    }
+
+    /**
+     * Test a website's stored database connection safely without modifying the database or active tenant.
+     *
+     * @return array{success: bool, message: string}
+     */
+    public function testStoredConnection(Website $website): array
+    {
+        $connection = $website->databaseConnection;
+        if (! $connection instanceof WebsiteDatabaseConnection) {
+            return [
+                'success' => false,
+                'message' => 'No tenant database connection is configured for this website.',
+            ];
+        }
+
+        $rawPassword = (string) ($connection->password ?? '');
+
+        try {
+            $this->bootstrapper->testTemporaryConnection($connection, $this->pdoFactory);
+
+            $message = "Connection verified for '{$connection->database}' ({$connection->driver}).";
+            $connection->update([
+                'last_tested_at' => now(),
+                'last_test_status' => 'verified',
+                'last_test_message' => $message,
+            ]);
+
+            return [
+                'success' => true,
+                'message' => $message,
+            ];
+        } catch (Throwable $e) {
+            $sanitized = $this->sanitizeErrorMessage($e->getMessage(), $rawPassword);
+
+            $connection->update([
+                'last_tested_at' => now(),
+                'last_test_status' => 'failed',
+                'last_test_message' => $sanitized,
+            ]);
+
+            Log::warning('Stored tenant database connection test failed', [
+                'website_id' => $website->id,
+                'driver' => $connection->driver,
+                'error' => $sanitized,
+            ]);
+
+            return [
+                'success' => false,
+                'message' => $sanitized,
+            ];
+        }
+    }
+
+    /**
+     * Safely test and update a website's database connection credentials, preserving old credentials on failure.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array{success: bool, message: string}
+     */
+    public function updateCredentials(Website $website, array $input): array
+    {
+        $connection = $website->databaseConnection;
+        if (! $connection instanceof WebsiteDatabaseConnection) {
+            return [
+                'success' => false,
+                'message' => 'No tenant database connection exists for this website. Provision or connect a database first.',
+            ];
+        }
+
+        $driver = $this->driverManager->normalizeDriver($input['driver'] ?? $connection->driver);
+        $host = trim((string) ($input['host'] ?? $connection->host));
+        $port = (int) ($input['port'] ?? $connection->port);
+        $database = trim((string) ($input['database'] ?? $connection->database));
+        $username = trim((string) ($input['username'] ?? $connection->username));
+
+        $submittedPassword = $input['password'] ?? null;
+        $password = ($submittedPassword !== null && $submittedPassword !== '')
+            ? (string) $submittedPassword
+            : (string) ($connection->password ?? '');
+
+        $candidate = [
+            'driver' => $driver,
+            'host' => $host,
+            'port' => $port,
+            'database' => $database,
+            'username' => $username,
+            'password' => $password,
+        ];
+
+        try {
+            // Confirm new credentials work before overwriting stored configuration
+            $this->bootstrapper->testTemporaryConnection($candidate, $this->pdoFactory);
+        } catch (Throwable $e) {
+            $sanitized = $this->sanitizeErrorMessage($e->getMessage(), $password);
+
+            Log::warning('Database credential update rejected because connection test failed', [
+                'website_id' => $website->id,
+                'driver' => $driver,
+                'error' => $sanitized,
+            ]);
+
+            return [
+                'success' => false,
+                'message' => "Connection test failed; existing credentials were preserved. ({$sanitized})",
+            ];
+        }
+
+        $message = "Database credentials updated and verified for '{$database}'.";
+
+        DB::transaction(function () use ($connection, $driver, $host, $port, $database, $username, $password, $message): void {
+            $connection->update([
+                'driver' => $driver,
+                'host' => $host,
+                'port' => $port,
+                'database' => $database,
+                'username' => $username,
+                'password' => $password,
+                'last_tested_at' => now(),
+                'last_test_status' => 'verified',
+                'last_test_message' => $message,
+            ]);
+        });
+
+        $this->bootstrapper->clearCachedTenantConnection($website->id);
+
+        return [
+            'success' => true,
+            'message' => $message,
+        ];
+    }
+
+    /**
+     * Rotate tenant database user credentials safely, verifying new credentials before replacing stored ones.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array{success: bool, message: string}
+     */
+    public function rotateCredentials(Website $website, array $input = []): array
+    {
+        $connection = $website->databaseConnection;
+        if (! $connection instanceof WebsiteDatabaseConnection) {
+            return [
+                'success' => false,
+                'message' => 'No tenant database connection is configured for this website.',
+            ];
+        }
+
+        $driver = $this->driverManager->normalizeDriver($connection->driver);
+        if (! $this->driverManager->supportsRotation($driver)) {
+            return [
+                'success' => false,
+                'message' => "Credential rotation is not supported for driver '{$driver}'.",
+            ];
+        }
+
+        $host = (string) $connection->host;
+        $port = (int) $connection->port;
+        $database = (string) $connection->database;
+        $previousUsername = (string) $connection->username;
+        $previousPassword = (string) ($connection->password ?? '');
+
+        $explicitAdmin = isset($input['admin_username']) && trim((string) $input['admin_username']) !== ''
+            ? trim((string) $input['admin_username'])
+            : null;
+        $adminUsername = $explicitAdmin ?? $previousUsername;
+        $adminPassword = $explicitAdmin !== null
+            ? (string) ($input['admin_password'] ?? '')
+            : ((isset($input['admin_password']) && $input['admin_password'] !== '')
+                ? (string) $input['admin_password']
+                : $previousPassword);
+
+        $newUsername = isset($input['new_username']) && trim((string) $input['new_username']) !== ''
+            ? trim((string) $input['new_username'])
+            : substr("cbh_u_{$website->id}_".Str::lower(Str::random(6)), 0, 32);
+
+        $newPassword = (isset($input['new_password']) && $input['new_password'] !== '')
+            ? (string) $input['new_password']
+            : Str::random(14).'A9!';
+
+        $statements = $this->driverManager->buildRotatedUserStatements(
+            $driver,
+            $database,
+            $newUsername,
+            $newPassword,
+            $host
+        );
+
+        try {
+            $serverPdo = $this->createPdo($driver, $host, $port, null, $adminUsername, $adminPassword);
+            foreach ($statements['server_statements'] as $sql) {
+                $serverPdo->exec($sql);
+            }
+
+            if (! empty($statements['database_statements'])) {
+                $dbPdo = $this->createPdo($driver, $host, $port, $database, $adminUsername, $adminPassword);
+                foreach ($statements['database_statements'] as $sql) {
+                    $dbPdo->exec($sql);
+                }
+            }
+        } catch (Throwable $e) {
+            $sanitized = $this->sanitizeErrorMessage($e->getMessage(), $adminPassword);
+            $sanitized = $this->sanitizeErrorMessage($sanitized, $newPassword);
+
+            Log::warning('Database credential rotation failed during user creation/grant', [
+                'website_id' => $website->id,
+                'driver' => $driver,
+                'error' => $sanitized,
+            ]);
+
+            return [
+                'success' => false,
+                'message' => "Credential rotation failed; existing credentials were preserved. ({$sanitized})",
+            ];
+        }
+
+        // Verify the new credentials BEFORE activating or saving them
+        $candidate = [
+            'driver' => $driver,
+            'host' => $host,
+            'port' => $port,
+            'database' => $database,
+            'username' => $newUsername,
+            'password' => $newPassword,
+        ];
+
+        try {
+            $this->bootstrapper->testTemporaryConnection($candidate, $this->pdoFactory);
+        } catch (Throwable $e) {
+            $sanitized = $this->sanitizeErrorMessage($e->getMessage(), $newPassword);
+            $this->bestEffortDropUser($driver, $newUsername, $database, $host, $port, $adminUsername, $adminPassword);
+
+            return [
+                'success' => false,
+                'message' => "New credentials could not connect; existing credentials were preserved. ({$sanitized})",
+            ];
+        }
+
+        $message = "Database credentials rotated successfully for user '{$newUsername}'.";
+
+        DB::transaction(function () use ($connection, $newUsername, $newPassword, $message): void {
+            $connection->update([
+                'username' => $newUsername,
+                'password' => $newPassword,
+                'last_tested_at' => now(),
+                'last_test_status' => 'verified',
+                'last_test_message' => $message,
+            ]);
+        });
+
+        // Clear cached tenant configuration and verify reconnection with stored encrypted credentials
+        $this->bootstrapper->clearCachedTenantConnection($website->id);
+        try {
+            $this->bootstrapper->testTemporaryConnection($connection->fresh(), $this->pdoFactory);
+        } catch (Throwable $e) {
+            // Roll back stored credentials to previous working pair
+            $connection->update([
+                'username' => $previousUsername,
+                'password' => $previousPassword,
+                'last_test_status' => 'failed',
+            ]);
+            $this->bootstrapper->clearCachedTenantConnection($website->id);
+
+            $sanitized = $this->sanitizeErrorMessage($e->getMessage(), $newPassword);
+
+            return [
+                'success' => false,
+                'message' => "Reconnection after credential rotation failed; previous credentials restored. ({$sanitized})",
+            ];
+        }
+
+        // Only drop the previous non-admin user after verifying reconnection with the new user
+        $shouldDropOld = (bool) ($input['drop_previous_user'] ?? true);
+        if (
+            $shouldDropOld
+            && $previousUsername !== ''
+            && $previousUsername !== $newUsername
+            && ($explicitAdmin === null || $previousUsername !== $explicitAdmin)
+            && ! in_array(strtolower($previousUsername), DatabaseDriverManager::PROTECTED_ADMIN_USERS, true)
+        ) {
+            $this->bestEffortDropUser($driver, $previousUsername, $database, $host, $port, $adminUsername, $adminPassword);
+        }
+
+        return [
+            'success' => true,
+            'message' => $message,
+        ];
     }
 
     /**
@@ -165,11 +459,14 @@ class WebsiteProvisioningService
      */
     public function provisionNewDatabase(Website $website, array $config = []): WebsiteDatabaseConnection
     {
-        $website->update(['provisioning_status' => 'provisioning']);
+        $website->update([
+            'provisioning_status' => 'provisioning',
+            'last_provisioning_attempt_at' => now(),
+        ]);
 
-        $driver = (string) ($config['driver'] ?? config('database.default', 'mysql'));
+        $driver = $this->driverManager->normalizeDriver($config['driver'] ?? null);
         $host = (string) ($config['host'] ?? config('database.connections.'.$driver.'.host', '127.0.0.1'));
-        $port = (int) ($config['port'] ?? config('database.connections.'.$driver.'.port', 3306));
+        $port = (int) ($config['port'] ?? config('database.connections.'.$driver.'.port', $this->driverManager->defaultPort($driver)));
         $username = (string) ($config['username'] ?? config('database.connections.'.$driver.'.username', 'root'));
         $password = (string) ($config['password'] ?? config('database.connections.'.$driver.'.password', ''));
         $databaseInput = isset($config['database']) && trim((string) $config['database']) !== '' ? trim((string) $config['database']) : null;
@@ -186,7 +483,6 @@ class WebsiteProvisioningService
 
             $resolvedDb = $this->resolveDatabaseTarget($database, $driver, $serverPdo);
 
-            // Prevent duplicate database creation
             if ($this->isDatabaseNameTaken($database, $host, $driver, $serverPdo, $website->id)) {
                 throw new WebsiteProvisioningException("Database '{$database}' already exists or is already assigned to another website. Choose a different name or use Connect Existing Database.");
             }
@@ -194,7 +490,7 @@ class WebsiteProvisioningService
             // 1. Create the database physically on the server
             $this->createDatabase($serverPdo, $resolvedDb, $driver);
 
-            // 2. Configure dynamic tenant connection in Laravel config
+            // 2. Configure dynamic tenant connection
             $this->configureTenantConnection($driver, $host, $port, $resolvedDb, $username, $password);
 
             // 3. Run tenant migrations against the newly created database
@@ -209,11 +505,10 @@ class WebsiteProvisioningService
                     throw new Exception('Artisan migrate returned exit code '.$exitCode.': '.Artisan::output());
                 }
             } catch (Throwable $migrationError) {
-                // Safe rollback on failure: drop the newly created database and clean up
                 Log::error('Tenant migration failed during new database provisioning, rolling back database', [
                     'website_id' => $website->id,
                     'database' => $database,
-                    'error' => $migrationError->getMessage(),
+                    'error' => $this->sanitizeErrorMessage($migrationError->getMessage(), $password),
                 ]);
 
                 try {
@@ -234,7 +529,10 @@ class WebsiteProvisioningService
                     'port' => $port,
                     'database' => $database,
                     'username' => $username,
-                    'password' => $password, // cast to encrypted automatically
+                    'password' => $password,
+                    'last_tested_at' => now(),
+                    'last_test_status' => 'verified',
+                    'last_test_message' => 'Provisioned and connection verified.',
                 ]
             );
 
@@ -244,7 +542,7 @@ class WebsiteProvisioningService
 
             return $connection;
         } catch (Throwable $e) {
-            $sanitizedError = $this->sanitizeErrorMessage($e->getMessage());
+            $sanitizedError = $this->sanitizeErrorMessage($e->getMessage(), $password);
             $website->update(['provisioning_status' => 'failed']);
             $website->setProvisioningError($sanitizedError);
 
@@ -269,11 +567,14 @@ class WebsiteProvisioningService
         array $config,
         bool $runMigrationsIfMissing = true
     ): WebsiteDatabaseConnection {
-        $website->update(['provisioning_status' => 'provisioning']);
+        $website->update([
+            'provisioning_status' => 'provisioning',
+            'last_provisioning_attempt_at' => now(),
+        ]);
 
-        $driver = (string) ($config['driver'] ?? config('database.default', 'mysql'));
+        $driver = $this->driverManager->normalizeDriver($config['driver'] ?? null);
         $host = (string) ($config['host'] ?? '127.0.0.1');
-        $port = (int) ($config['port'] ?? 3306);
+        $port = (int) ($config['port'] ?? $this->driverManager->defaultPort($driver));
         $username = (string) ($config['username'] ?? 'root');
         $password = (string) ($config['password'] ?? '');
         $database = isset($config['database']) ? trim((string) $config['database']) : '';
@@ -288,25 +589,20 @@ class WebsiteProvisioningService
 
             $resolvedDb = $this->resolveDatabaseTarget($database, $driver, $serverPdo);
 
-            // 2. Verify that the database actually exists
             if (! $this->databaseExists($serverPdo, $resolvedDb, $driver)) {
                 throw new WebsiteProvisioningException("Database '{$database}' does not exist on host '{$host}'.");
             }
 
-            // 3. Verify user permissions on target database
             $dbPdo = $this->createPdo($driver, $host, $port, $resolvedDb, $username, $password);
             $this->verifyUserPermissions($dbPdo, $driver);
 
-            // 4. Configure tenant connection
             $this->configureTenantConnection($driver, $host, $port, $resolvedDb, $username, $password);
 
-            // 5. Check whether required tenant tables already exist
             $existingTables = $this->getExistingTables($dbPdo, $resolvedDb, $driver);
             $missingTables = array_values(array_diff(self::REQUIRED_TENANT_TABLES, $existingTables));
 
             if (! empty($missingTables)) {
                 if ($runMigrationsIfMissing) {
-                    // Safe execution of tenant migrations – does not truncate or drop existing tables!
                     $exitCode = Artisan::call('migrate', [
                         '--path' => 'database/tenant_migrations',
                         '--database' => 'tenant',
@@ -321,7 +617,6 @@ class WebsiteProvisioningService
                 }
             }
 
-            // 6. Save connection details in central table
             $connection = WebsiteDatabaseConnection::updateOrCreate(
                 ['website_id' => $website->id],
                 [
@@ -331,17 +626,18 @@ class WebsiteProvisioningService
                     'database' => $database,
                     'username' => $username,
                     'password' => $password,
+                    'last_tested_at' => now(),
+                    'last_test_status' => 'verified',
+                    'last_test_message' => 'Connected and verified.',
                 ]
             );
 
-            // 7. Update status to provisioned only after successful verification and setup
             $website->update(['provisioning_status' => 'provisioned']);
             $website->setProvisioningError(null);
 
             return $connection;
         } catch (Throwable $e) {
-            // CRITICAL: NEVER drop, truncate, or overwrite existing database
-            $sanitizedError = $this->sanitizeErrorMessage($e->getMessage());
+            $sanitizedError = $this->sanitizeErrorMessage($e->getMessage(), $password);
             $website->update(['provisioning_status' => 'failed']);
             $website->setProvisioningError($sanitizedError);
 
@@ -356,7 +652,7 @@ class WebsiteProvisioningService
     }
 
     /**
-     * Retry failed provisioning for a website.
+     * Retry failed provisioning for a website using submitted overrides and/or existing stored defaults.
      *
      * @param  array<string, mixed>  $overrideConfig
      *
@@ -367,13 +663,23 @@ class WebsiteProvisioningService
         $existingConnection = $website->databaseConnection;
         $mode = $overrideConfig['tenant_db_mode'] ?? ($existingConnection ? 'connect' : 'create');
 
+        $driver = $this->driverManager->normalizeDriver(
+            $overrideConfig['driver'] ?? $existingConnection?->driver ?? null
+        );
+        $defaultPort = $this->driverManager->defaultPort($driver);
+
+        $passwordInput = $overrideConfig['db_password'] ?? $overrideConfig['password'] ?? null;
+        $password = ($passwordInput !== null && $passwordInput !== '')
+            ? (string) $passwordInput
+            : (string) ($existingConnection?->password ?? '');
+
         $config = [
-            'driver' => $overrideConfig['driver'] ?? $existingConnection?->driver ?? config('database.default', 'mysql'),
+            'driver' => $driver,
             'host' => $overrideConfig['db_host'] ?? $overrideConfig['host'] ?? $existingConnection?->host ?? '127.0.0.1',
-            'port' => (int) ($overrideConfig['db_port'] ?? $overrideConfig['port'] ?? $existingConnection?->port ?? 3306),
+            'port' => (int) ($overrideConfig['db_port'] ?? $overrideConfig['port'] ?? $existingConnection?->port ?? $defaultPort),
             'database' => $overrideConfig['db_name'] ?? $overrideConfig['database'] ?? $existingConnection?->database ?? null,
             'username' => $overrideConfig['db_username'] ?? $overrideConfig['username'] ?? $existingConnection?->username ?? 'root',
-            'password' => $overrideConfig['db_password'] ?? $overrideConfig['password'] ?? $existingConnection?->password ?? '',
+            'password' => $password,
         ];
 
         $runMigrations = (bool) ($overrideConfig['run_migrations'] ?? true);
@@ -386,7 +692,7 @@ class WebsiteProvisioningService
     }
 
     /**
-     * Dynamically register and configure tenant connection in Laravel using TenantConnection middleware.
+     * Dynamically register and configure tenant connection using centralized connection management.
      */
     public function configureTenantConnection(
         string $driver,
@@ -402,7 +708,7 @@ class WebsiteProvisioningService
     /**
      * Create a PDO instance (or use injected factory if in test mode).
      *
-     * @throws PDOException
+     * @throws PDOException|WebsiteProvisioningException
      */
     public function createPdo(
         string $driver,
@@ -416,23 +722,26 @@ class WebsiteProvisioningService
             return ($this->pdoFactory)($driver, $host, $port, $database, $username, $password);
         }
 
-        if ($driver === 'sqlite') {
-            $dbPath = $database ?? ':memory:';
+        $normalized = $this->driverManager->normalizeDriver($driver);
+        $this->driverManager->assertLivePdoReady($normalized);
 
-            return new PDO("sqlite:{$dbPath}", null, null, [
+        $dsn = $this->driverManager->buildDsn($normalized, $host, $port, $database);
+
+        if ($normalized === 'sqlite') {
+            return new PDO($dsn, null, null, [
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             ]);
         }
 
-        $dsn = "mysql:host={$host};port={$port};charset=utf8mb4";
-        if ($database !== null && $database !== '') {
-            $dsn .= ";dbname={$database}";
+        $options = [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        ];
+
+        if (in_array($normalized, ['mysql', 'mariadb', 'pgsql'], true)) {
+            $options[PDO::ATTR_TIMEOUT] = 5;
         }
 
-        return new PDO($dsn, $username, $password ?? '', [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_TIMEOUT => 5,
-        ]);
+        return new PDO($dsn, $username, $password ?? '', $options);
     }
 
     /**
@@ -440,14 +749,7 @@ class WebsiteProvisioningService
      */
     public function databaseExists(PDO $pdo, string $database, string $driver = 'mysql'): bool
     {
-        if ($this->isSqlite($pdo, $driver)) {
-            return $database === ':memory:' || file_exists($database);
-        }
-
-        $stmt = $pdo->prepare('SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = ?');
-        $stmt->execute([$database]);
-
-        return (bool) $stmt->fetchColumn();
+        return $this->driverManager->databaseExists($pdo, $database, $driver);
     }
 
     /**
@@ -455,20 +757,7 @@ class WebsiteProvisioningService
      */
     public function createDatabase(PDO $pdo, string $database, string $driver = 'mysql'): void
     {
-        if ($this->isSqlite($pdo, $driver)) {
-            if ($database !== ':memory:') {
-                $dir = dirname($database);
-                if (! is_dir($dir)) {
-                    mkdir($dir, 0755, true);
-                }
-                touch($database);
-            }
-
-            return;
-        }
-
-        $safeName = str_replace('`', '``', $database);
-        $pdo->exec("CREATE DATABASE `{$safeName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        $this->driverManager->createDatabase($pdo, $database, $driver);
     }
 
     /**
@@ -476,16 +765,7 @@ class WebsiteProvisioningService
      */
     public function dropDatabase(PDO $pdo, string $database, string $driver = 'mysql'): void
     {
-        if ($this->isSqlite($pdo, $driver)) {
-            if ($database !== ':memory:' && file_exists($database)) {
-                @unlink($database);
-            }
-
-            return;
-        }
-
-        $safeName = str_replace('`', '``', $database);
-        $pdo->exec("DROP DATABASE IF EXISTS `{$safeName}`");
+        $this->driverManager->dropDatabase($pdo, $database, $driver);
     }
 
     /**
@@ -495,17 +775,7 @@ class WebsiteProvisioningService
      */
     public function verifyUserPermissions(PDO $pdo, string $driver = 'mysql'): void
     {
-        // 1. Verify read
-        $pdo->query('SELECT 1');
-
-        // 2. Verify table operations safely using temporary table
-        if ($this->isSqlite($pdo, $driver)) {
-            $pdo->exec('CREATE TEMPORARY TABLE __cbh_perm_check (id INTEGER PRIMARY KEY)');
-            $pdo->exec('DROP TABLE __cbh_perm_check');
-        } else {
-            $pdo->exec('CREATE TEMPORARY TABLE __cbh_perm_check (id INT)');
-            $pdo->exec('DROP TEMPORARY TABLE __cbh_perm_check');
-        }
+        $this->driverManager->verifyUserPermissions($pdo, $driver);
     }
 
     /**
@@ -515,21 +785,11 @@ class WebsiteProvisioningService
      */
     public function getExistingTables(PDO $pdo, string $database, string $driver = 'mysql'): array
     {
-        if ($this->isSqlite($pdo, $driver)) {
-            $stmt = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
-
-            return $stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : [];
-        }
-
-        $stmt = $pdo->prepare('SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ?');
-        $stmt->execute([$database]);
-
-        return $stmt->fetchAll(PDO::FETCH_COLUMN);
+        return $this->driverManager->getExistingTables($pdo, $database, $driver);
     }
 
     /**
      * Generate a unique database name for a website.
-     * Example: codebasehub_acme_site_12
      */
     public function generateUniqueDatabaseName(
         Website $website,
@@ -563,7 +823,6 @@ class WebsiteProvisioningService
         ?PDO $pdo = null,
         ?int $excludeWebsiteId = null
     ): bool {
-        // Check central website_database_connections records
         $query = WebsiteDatabaseConnection::where('host', $host)
             ->where('database', $database);
 
@@ -575,7 +834,6 @@ class WebsiteProvisioningService
             return true;
         }
 
-        // Check if database physically exists on the server
         if ($pdo !== null) {
             try {
                 $resolvedDb = $this->resolveDatabaseTarget($database, $driver, $pdo);
@@ -594,19 +852,7 @@ class WebsiteProvisioningService
      */
     public function isSqlite(?PDO $pdo = null, string $driver = 'mysql'): bool
     {
-        if ($driver === 'sqlite') {
-            return true;
-        }
-
-        if ($pdo !== null) {
-            try {
-                return $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
-            } catch (Throwable) {
-                return false;
-            }
-        }
-
-        return false;
+        return $this->driverManager->isSqlite($pdo, $driver);
     }
 
     /**
@@ -622,7 +868,7 @@ class WebsiteProvisioningService
     }
 
     /**
-     * Resolve database target (maps to file path if sqlite, or leaves as identifier for mysql).
+     * Resolve database target (maps to file path if sqlite, or leaves as identifier for server DBs).
      */
     public function resolveDatabaseTarget(string $database, string $driver = 'mysql', ?PDO $pdo = null): string
     {
@@ -640,10 +886,43 @@ class WebsiteProvisioningService
     /**
      * Sanitize error message to prevent accidental credential or password leakage.
      */
-    protected function sanitizeErrorMessage(string $message): string
+    protected function sanitizeErrorMessage(string $message, ?string $rawPassword = null): string
     {
-        $clean = preg_replace('/(password|pwd)[=:]\s*([^\s;]+)/i', '$1=••••••••', $message);
+        return $this->driverManager->sanitizeErrorMessage($message, $rawPassword);
+    }
 
-        return (string) $clean;
+    /**
+     * Attempt to drop a database user cleanly without breaking the main workflow.
+     */
+    protected function bestEffortDropUser(
+        string $driver,
+        string $username,
+        string $database,
+        string $host,
+        int $port,
+        string $adminUsername,
+        string $adminPassword
+    ): void {
+        try {
+            $drop = $this->driverManager->buildDropUserStatements($driver, $username, $database, $host);
+            $serverPdo = $this->createPdo($driver, $host, $port, null, $adminUsername, $adminPassword);
+
+            if (! empty($drop['database_statements'])) {
+                $dbPdo = $this->createPdo($driver, $host, $port, $database, $adminUsername, $adminPassword);
+                foreach ($drop['database_statements'] as $sql) {
+                    $dbPdo->exec($sql);
+                }
+            }
+
+            foreach ($drop['server_statements'] as $sql) {
+                $serverPdo->exec($sql);
+            }
+        } catch (Throwable $e) {
+            Log::warning('Could not drop database user during cleanup', [
+                'driver' => $driver,
+                'username' => $username,
+                'error' => $this->sanitizeErrorMessage($e->getMessage(), $adminPassword),
+            ]);
+        }
     }
 }

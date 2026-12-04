@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\RetryWebsiteProvisioningRequest;
 use App\Http\Requests\StoreWebsiteRequest;
 use App\Http\Requests\UpdateWebsiteRequest;
+use App\Http\Requests\UpdateWebsiteStatusRequest;
 use App\Models\Customer;
 use App\Models\Domain;
 use App\Models\Page;
@@ -11,35 +13,54 @@ use App\Models\Template;
 use App\Models\Theme;
 use App\Models\Website;
 use App\Models\WebsiteThemeSetting;
+use App\Services\DatabaseDriverManager;
 use App\Services\WebsiteProvisioningService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Throwable;
 
 class WebsiteController extends Controller
 {
     /**
-     * Display a listing of websites with server-side search and pagination.
+     * Display a listing of websites with server-side search, filters, and pagination.
      */
     public function index(Request $request): View
     {
+        Gate::authorize('viewAny', Website::class);
+
         $search = trim((string) $request->query('search', ''));
-        $status = $request->query('status', '');
+        $status = (string) $request->query('status', '');
         $provider = trim((string) $request->query('provider', ''));
+        $customerId = trim((string) $request->query('customer_id', ''));
+        $templateId = trim((string) $request->query('template_id', ''));
+        $themeId = trim((string) $request->query('theme_id', ''));
         $template = trim((string) $request->query('template', ''));
 
-        $query = Website::query()->with(['customer', 'template', 'primaryDomain', 'themes', 'databaseConnection']);
+        $query = Website::query()->with([
+            'customer',
+            'template',
+            'primaryDomain',
+            'themes',
+            'themeSettings.theme',
+            'databaseConnection',
+        ]);
 
         if ($search !== '') {
             $query->where(function (Builder $builder) use ($search): void {
                 $builder->where('website_name', 'like', "%{$search}%")
                     ->orWhere('domain', 'like', "%{$search}%")
                     ->orWhere('provider', 'like', "%{$search}%")
+                    ->orWhereHas('customer', function (Builder $customerQuery) use ($search): void {
+                        $customerQuery->where('name', 'like', "%{$search}%");
+                    })
                     ->orWhereHas('template', function (Builder $templateQuery) use ($search): void {
                         $templateQuery->where('template_name', 'like', "%{$search}%");
                     })
@@ -49,12 +70,26 @@ class WebsiteController extends Controller
             });
         }
 
-        if ($status !== '') {
+        if (in_array($status, ['0', '1'], true)) {
             $query->where('status', (int) $status);
         }
 
         if ($provider !== '') {
             $query->where('provider', $provider);
+        }
+
+        if ($customerId !== '' && ctype_digit($customerId)) {
+            $query->where('customer_id', (int) $customerId);
+        }
+
+        if ($templateId !== '' && ctype_digit($templateId)) {
+            $query->where('template_id', (int) $templateId);
+        }
+
+        if ($themeId !== '' && ctype_digit($themeId)) {
+            $query->whereHas('themes', function (Builder $themeQuery) use ($themeId): void {
+                $themeQuery->where('themes.id', (int) $themeId);
+            });
         }
 
         if ($template !== '') {
@@ -77,7 +112,24 @@ class WebsiteController extends Controller
             ->orderBy('provider')
             ->pluck('provider');
 
-        return view('websites.index', compact('websites', 'search', 'status', 'provider', 'providers', 'template'));
+        $customers = Customer::orderBy('name')->get(['id', 'name']);
+        $templates = Template::orderBy('template_name')->get(['id', 'template_name']);
+        $themes = Theme::orderBy('theme_name')->get(['id', 'theme_name']);
+
+        return view('websites.index', compact(
+            'websites',
+            'search',
+            'status',
+            'provider',
+            'providers',
+            'customerId',
+            'customers',
+            'templateId',
+            'templates',
+            'themeId',
+            'themes',
+            'template'
+        ));
     }
 
     /**
@@ -85,12 +137,26 @@ class WebsiteController extends Controller
      */
     public function create(Request $request): View
     {
+        Gate::authorize('create', Website::class);
+
         $customers = Customer::orderBy('name')->get();
         $themes = Theme::where('status', 1)->orderBy('theme_name')->get();
         $templates = Template::where('status', 1)->orderBy('template_name')->get();
+        $templatePages = Page::whereNull('website_id')
+            ->where('is_template', true)
+            ->with('sections')
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
         $selectedCustomerId = $request->query('customer_id');
 
-        return view('websites.create', compact('customers', 'themes', 'templates', 'selectedCustomerId'));
+        return view('websites.create', compact(
+            'customers',
+            'themes',
+            'templates',
+            'templatePages',
+            'selectedCustomerId'
+        ));
     }
 
     /**
@@ -100,9 +166,12 @@ class WebsiteController extends Controller
         StoreWebsiteRequest $request,
         WebsiteProvisioningService $provisioningService
     ): RedirectResponse {
+        Gate::authorize('create', Website::class);
+
         $data = $request->validated();
         $themeId = $data['theme_id'] ?? null;
         $protocol = $data['protocol'] ?? Domain::PROTOCOL_HTTPS;
+        $data['status'] = isset($data['status']) ? (int) $data['status'] : 1;
         unset($data['theme_id'], $data['protocol']);
 
         $tenantDbMode = $data['tenant_db_mode'] ?? null;
@@ -131,68 +200,77 @@ class WebsiteController extends Controller
             $data['run_migrations']
         );
 
-        // Safely persist website, theme setting, and primary domain within a transaction
-        $website = DB::transaction(function () use ($data, $themeId, $protocol, $selectedPages) {
-            $website = Website::create($data);
+        try {
+            // Safely persist website, theme setting, primary domain, and template pages within a transaction
+            $website = DB::transaction(function () use ($data, $themeId, $protocol, $selectedPages): Website {
+                $website = Website::create($data);
 
-            // Attach theme configuration if selected
-            if ($themeId) {
-                WebsiteThemeSetting::create([
-                    'website_id' => $website->id,
-                    'theme_id' => (int) $themeId,
-                    'setting_key' => 'active_theme',
-                    'setting_value' => 'active',
-                ]);
-            }
-
-            // Ensure bare domain record is created in domains table with selected protocol
-            Domain::firstOrCreate(
-                ['domain' => $website->domain],
-                [
-                    'tenant_id' => $website->id,
-                    'protocol' => $protocol,
-                    'is_primary' => true,
-                    'ssl_enabled' => false,
-                    'status' => 1,
-                ]
-            );
-
-            // Copy selected template pages if provided
-            if (! empty($selectedPages) && $website->template_id) {
-                $templatePages = Page::whereNull('website_id')
-                    ->where('is_template', true)
-                    ->whereIn('slug', (array) $selectedPages)
-                    ->with('sections')
-                    ->get();
-
-                foreach ($templatePages as $tplPage) {
-                    $newPage = $website->pages()->create([
-                        'title' => $tplPage->title,
-                        'slug' => $tplPage->slug,
-                        'page_type' => $tplPage->page_type,
-                        'is_homepage' => (bool) $tplPage->is_homepage,
-                        'status' => 1,
-                        'content' => $tplPage->content,
-                        'meta_title' => $tplPage->meta_title,
-                        'meta_description' => $tplPage->meta_description,
-                        'canonical_url' => $tplPage->canonical_url,
-                        'og_image' => $tplPage->og_image,
+                if ($themeId) {
+                    WebsiteThemeSetting::create([
+                        'website_id' => $website->id,
+                        'theme_id' => (int) $themeId,
+                        'setting_key' => 'active_theme',
+                        'setting_value' => 'active',
                     ]);
+                }
 
-                    foreach ($tplPage->sections as $sec) {
-                        $newPage->sections()->create([
-                            'section_name' => $sec->section_name,
-                            'section_type' => $sec->section_type,
-                            'content' => $sec->content,
-                            'sort_order' => $sec->sort_order,
-                            'status' => $sec->status,
+                Domain::firstOrCreate(
+                    ['domain' => $website->domain],
+                    [
+                        'tenant_id' => $website->id,
+                        'protocol' => $protocol,
+                        'is_primary' => true,
+                        'ssl_enabled' => false,
+                        'status' => 1,
+                    ]
+                );
+
+                if (! empty($selectedPages)) {
+                    $templatePages = Page::whereNull('website_id')
+                        ->where('is_template', true)
+                        ->whereIn('slug', (array) $selectedPages)
+                        ->with('sections')
+                        ->get();
+
+                    foreach ($templatePages as $tplPage) {
+                        $newPage = $website->pages()->create([
+                            'title' => $tplPage->title,
+                            'slug' => $tplPage->slug,
+                            'page_type' => $tplPage->page_type,
+                            'is_homepage' => (bool) $tplPage->is_homepage,
+                            'status' => 1,
+                            'content' => $tplPage->content,
+                            'meta_title' => $tplPage->meta_title,
+                            'meta_description' => $tplPage->meta_description,
+                            'canonical_url' => $tplPage->canonical_url,
+                            'og_image' => $tplPage->og_image,
                         ]);
+
+                        foreach ($tplPage->sections as $sec) {
+                            $newPage->sections()->create([
+                                'section_name' => $sec->section_name,
+                                'section_type' => $sec->section_type,
+                                'content' => $sec->content,
+                                'sort_order' => $sec->sort_order,
+                                'status' => $sec->status,
+                            ]);
+                        }
                     }
                 }
-            }
 
-            return $website;
-        });
+                return $website;
+            });
+        } catch (Throwable $e) {
+            Log::error('Failed to create website record', [
+                'domain' => $data['domain'] ?? null,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()
+                ->back()
+                ->withInput($request->except(['db_password', 'create_db_password', 'connect_db_password']))
+                ->with('error', 'Unable to create website. Please verify your details and try again.');
+        }
 
         if ($tenantDbMode) {
             try {
@@ -227,10 +305,25 @@ class WebsiteController extends Controller
      */
     public function show(Website $website): View
     {
-        $website->load(['customer', 'template', 'primaryDomain', 'domains', 'pages', 'themeSettings.theme', 'settings', 'metadata', 'databaseConnection']);
-        $allThemes = Theme::where('status', 1)->orderBy('theme_name')->get();
+        Gate::authorize('view', $website);
 
-        return view('websites.show', compact('website', 'allThemes'));
+        $website->load([
+            'customer',
+            'template',
+            'primaryDomain',
+            'domains',
+            'pages',
+            'themeSettings.theme',
+            'themes',
+            'settings',
+            'metadata',
+            'databaseConnection',
+        ]);
+        $allThemes = Theme::where('status', 1)->orderBy('theme_name')->get();
+        $assignedTheme = $website->themeSettings->firstWhere('setting_key', 'active_theme')?->theme
+            ?? $website->themes->first();
+
+        return view('websites.show', compact('website', 'allThemes', 'assignedTheme'));
     }
 
     /**
@@ -238,10 +331,15 @@ class WebsiteController extends Controller
      */
     public function edit(Website $website): View
     {
+        Gate::authorize('update', $website);
+
         $website->load('primaryDomain');
         $customers = Customer::orderBy('name')->get();
         $themes = Theme::where('status', 1)->orderBy('theme_name')->get();
-        $templates = Template::where('status', 1)->orderBy('template_name')->get();
+        $templates = Template::where('status', 1)
+            ->when($website->template_id, fn (Builder $q) => $q->orWhere('id', $website->template_id))
+            ->orderBy('template_name')
+            ->get();
         $currentThemeId = $website->themeSettings()->where('setting_key', 'active_theme')->value('theme_id')
             ?? $website->themeSettings()->first()?->theme_id;
 
@@ -253,27 +351,80 @@ class WebsiteController extends Controller
      */
     public function update(UpdateWebsiteRequest $request, Website $website): RedirectResponse
     {
+        Gate::authorize('update', $website);
+
         $data = $request->validated();
+        $hasThemeField = $request->has('theme_id');
         $themeId = $data['theme_id'] ?? null;
         $protocol = $data['protocol'] ?? null;
+
+        if (array_key_exists('status', $data)) {
+            $data['status'] = (int) $data['status'];
+        }
+
         unset($data['theme_id'], $data['protocol']);
 
-        DB::transaction(function () use ($website, $data, $themeId, $protocol): void {
-            $website->update($data);
+        try {
+            DB::transaction(function () use ($website, $data, $hasThemeField, $themeId, $protocol): void {
+                $website->update($data);
 
-            if ($themeId) {
-                WebsiteThemeSetting::updateOrCreate(
-                    ['website_id' => $website->id, 'setting_key' => 'active_theme'],
-                    ['theme_id' => (int) $themeId, 'setting_value' => 'active']
-                );
-            }
+                if ($themeId) {
+                    WebsiteThemeSetting::updateOrCreate(
+                        ['website_id' => $website->id, 'setting_key' => 'active_theme'],
+                        ['theme_id' => (int) $themeId, 'setting_value' => 'active']
+                    );
+                } elseif ($hasThemeField) {
+                    $website->themeSettings()
+                        ->where('setting_key', 'active_theme')
+                        ->delete();
+                }
 
-            $this->syncPrimaryDomain($website, $website->domain, $protocol);
-        });
+                $this->syncPrimaryDomain($website, $website->domain, $protocol);
+            });
+        } catch (Throwable $e) {
+            Log::error('Failed to update website record', [
+                'website_id' => $website->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()
+                ->back()
+                ->withInput()
+                ->with('error', 'Unable to update website. Please verify your details and try again.');
+        }
 
         return redirect()
             ->route('websites.show', $website)
             ->with('success', "Website '{$website->website_name}' updated successfully.");
+    }
+
+    /**
+     * Quickly activate or deactivate a website without opening the full edit form.
+     */
+    public function updateStatus(UpdateWebsiteStatusRequest $request, Website $website): RedirectResponse
+    {
+        Gate::authorize('update', $website);
+
+        $status = (int) $request->validated('status');
+
+        try {
+            $website->update(['status' => $status]);
+        } catch (Throwable $e) {
+            Log::error('Failed to update website status', [
+                'website_id' => $website->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()
+                ->back(fallback: route('websites.index'))
+                ->with('error', "Unable to update status for '{$website->website_name}'.");
+        }
+
+        $actionLabel = $status === 1 ? 'activated' : 'deactivated';
+
+        return redirect()
+            ->back(fallback: route('websites.index'))
+            ->with('success', "Website '{$website->website_name}' {$actionLabel} successfully.");
     }
 
     /**
@@ -335,6 +486,8 @@ class WebsiteController extends Controller
      */
     public function assignTheme(Request $request, Website $website): RedirectResponse
     {
+        Gate::authorize('update', $website);
+
         $validated = $request->validate([
             'theme_id' => ['required', 'integer', 'exists:themes,id'],
             'setting_key' => ['nullable', 'string', 'max:100'],
@@ -357,17 +510,67 @@ class WebsiteController extends Controller
     }
 
     /**
-     * Remove the specified website from storage.
+     * Remove the specified website and its associated storage directory safely.
      */
     public function destroy(Website $website): RedirectResponse
     {
+        Gate::authorize('delete', $website);
+
+        $websiteId = $website->id;
         $name = $website->website_name;
 
-        $website->delete();
+        try {
+            DB::transaction(function () use ($website): void {
+                $website->delete();
+            });
+        } catch (Throwable $e) {
+            Log::error('Failed to delete website record', [
+                'website_id' => $websiteId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return redirect()
+                ->route('websites.index')
+                ->with('error', "Unable to delete website '{$name}'. Please try again.");
+        }
+
+        $storageCleaned = $this->cleanupWebsiteMediaDirectory($websiteId);
+
+        if (! $storageCleaned) {
+            return redirect()
+                ->route('websites.index')
+                ->with('warning', "Website '{$name}' was deleted, but its media directory could not be completely removed from storage.");
+        }
 
         return redirect()
             ->route('websites.index')
             ->with('success', "Website '{$name}' deleted successfully.");
+    }
+
+    /**
+     * Safely remove the website-specific media directory from public storage.
+     */
+    protected function cleanupWebsiteMediaDirectory(int $websiteId): bool
+    {
+        $websiteDirectory = "websites/{$websiteId}";
+
+        try {
+            $disk = Storage::disk('public');
+
+            if (! $disk->directoryExists($websiteDirectory)) {
+                return true;
+            }
+
+            return $disk->deleteDirectory($websiteDirectory);
+        } catch (Throwable $e) {
+            Log::warning('Failed to clean up website media directory after deletion', [
+                'website_id' => $websiteId,
+                'directory' => $websiteDirectory,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
     }
 
     /**
@@ -377,9 +580,11 @@ class WebsiteController extends Controller
         Request $request,
         WebsiteProvisioningService $provisioningService
     ): JsonResponse {
+        Gate::authorize('create', Website::class);
+
         $validated = $request->validate([
             'mode' => ['required', 'string', 'in:create,connect'],
-            'driver' => ['nullable', 'string'],
+            'driver' => ['nullable', 'string', Rule::in(DatabaseDriverManager::SUPPORTED_UI_DRIVERS)],
             'host' => ['nullable', 'string'],
             'port' => ['nullable', 'integer', 'between:1,65535'],
             'database' => ['nullable', 'string', 'max:64', 'regex:/^[a-zA-Z0-9_]+$/'],
@@ -408,29 +613,24 @@ class WebsiteController extends Controller
      * Retry tenant database provisioning for a website.
      */
     public function retryProvisioning(
-        Request $request,
+        RetryWebsiteProvisioningRequest $request,
         Website $website,
         WebsiteProvisioningService $provisioningService
     ): RedirectResponse {
-        $validated = $request->validate([
-            'tenant_db_mode' => ['nullable', 'string', 'in:create,connect'],
-            'db_host' => ['nullable', 'string'],
-            'db_port' => ['nullable', 'integer', 'between:1,65535'],
-            'db_name' => ['nullable', 'string', 'max:64', 'regex:/^[a-zA-Z0-9_]+$/'],
-            'db_username' => ['nullable', 'string'],
-            'db_password' => ['nullable', 'string'],
-            'run_migrations' => ['nullable', 'boolean'],
-        ]);
+        Gate::authorize('retryProvisioning', $website);
+
+        $validated = $request->validated();
 
         try {
             $provisioningService->retryProvisioning($website, $validated);
 
             return redirect()
-                ->route('websites.show', $website)
+                ->back(fallback: route('websites.show', $website))
                 ->with('success', "Tenant database for '{$website->website_name}' provisioned successfully.");
         } catch (Throwable $e) {
             return redirect()
-                ->route('websites.show', $website)
+                ->back(fallback: route('websites.show', $website))
+                ->withInput($request->except(['db_password']))
                 ->with('error', 'Tenant database provisioning failed: '.$e->getMessage());
         }
     }

@@ -3,9 +3,9 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Domain;
 use App\Models\Page;
 use App\Models\Website;
+use App\Services\DomainResolutionService;
 use App\Services\PageSyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,7 +13,7 @@ use Illuminate\Http\Request;
 class PageApiController extends Controller
 {
     /**
-     * Resolve the website from the request domain header or query param.
+     * Resolve the active website from the request domain header or query param.
      */
     protected function resolveWebsite(Request $request): ?Website
     {
@@ -24,11 +24,7 @@ class PageApiController extends Controller
             return null;
         }
 
-        $domain = explode(':', (string) $domain)[0];
-
-        $domainRecord = Domain::where('domain', $domain)->first();
-
-        return $domainRecord?->website;
+        return app(DomainResolutionService::class)->resolveActiveWebsite((string) $domain);
     }
 
     /**

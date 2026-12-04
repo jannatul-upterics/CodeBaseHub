@@ -4,9 +4,9 @@ namespace App\Observers;
 
 use App\Models\Page;
 use App\Services\PageSyncService;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Cache\TaggableStore;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 class PageObserver
 {
@@ -84,6 +84,7 @@ class PageObserver
 
         app(PageSyncService::class)->forceDeletePageFromTenant($page);
     }
+
     /**
      * Invalidate caches related to page navigation and sitemap.
      * Uses cache tags when the driver supports them; otherwise falls back

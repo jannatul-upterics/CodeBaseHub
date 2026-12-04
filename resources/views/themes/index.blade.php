@@ -90,14 +90,20 @@
                         {{ $theme->description ?? 'Pre-styled multi-page theme architecture with integrated components.' }}
                     </p>
                 </div>
-                <div class="cbh-card-footer bg-white border-top d-flex justify-content-between align-items-center">
+                <div class="cbh-card-footer bg-white border-top d-flex justify-content-between align-items-center gap-1">
                     <a href="{{ route('themes.show', $theme) }}" class="cbh-btn cbh-btn-secondary cbh-btn-sm">
                         View Details
                     </a>
-                    <a href="{{ route('themes.edit', $theme) }}" class="cbh-btn cbh-btn-secondary cbh-btn-sm" title="Edit Theme">
-                        <i class="bi bi-pencil"></i>
-                        Edit
-                    </a>
+                    <div class="d-flex align-items-center gap-1">
+                        <a href="{{ route('themes.preview', $theme) }}" class="cbh-btn cbh-btn-primary cbh-btn-sm" title="Live Theme Preview">
+                            <i class="bi bi-eye"></i>
+                            Preview
+                        </a>
+                        <a href="{{ route('themes.edit', $theme) }}" class="cbh-btn cbh-btn-secondary cbh-btn-sm" title="Edit Theme">
+                            <i class="bi bi-pencil"></i>
+                            Edit
+                        </a>
+                    </div>
                 </div>
             </div>
         </div>

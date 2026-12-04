@@ -63,6 +63,11 @@ class PageController extends Controller
             abort(404, 'Page not found');
         }
 
-        return view('pages.show', ['page' => $page]);
+        return view('tenant.page', [
+            'page' => $page,
+            'sections' => $page->sections,
+            'metadata' => $page->metadata->first(),
+            'website' => $page->website,
+        ]);
     }
 }

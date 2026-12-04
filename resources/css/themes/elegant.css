@@ -1,0 +1,243 @@
+/* ==========================================================================
+   CodeBaseHub Elegant Theme — Luxury Editorial Serif + Sans Design System
+   ========================================================================== */
+
+:root,
+[data-theme="elegant"] {
+    --cbh-theme-primary: #6b4f3b;
+    --cbh-theme-secondary: #2c2520;
+    --cbh-theme-accent: #b89352;
+    --cbh-theme-bg: #faf7f2;
+    --cbh-theme-surface: #ffffff;
+    --cbh-theme-text: #231f20;
+    --cbh-theme-muted: #6d645c;
+    --cbh-theme-border: #e6ddd0;
+    --cbh-theme-font-heading: 'Playfair Display', Georgia, 'Times New Roman', serif;
+    --cbh-theme-font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --cbh-theme-container-width: 1120px;
+    --cbh-theme-section-spacing: 5rem;
+    --cbh-theme-btn-radius: 9999px;
+    --cbh-theme-card-radius: 8px;
+}
+
+.theme-elegant {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--cbh-theme-bg);
+    color: var(--cbh-theme-text);
+    font-family: var(--cbh-theme-font-body);
+    font-size: 1.025rem;
+    line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+}
+
+.theme-elegant .cbh-container {
+    width: 100%;
+    max-width: var(--cbh-theme-container-width);
+    margin: 0 auto;
+    padding: 0 2rem;
+}
+
+.theme-elegant.layout-fluid .cbh-container {
+    max-width: 92%;
+}
+
+.theme-elegant.layout-narrow .cbh-container {
+    max-width: 840px;
+}
+
+/* Typography */
+.theme-elegant h1,
+.theme-elegant h2,
+.theme-elegant h3,
+.theme-elegant h4 {
+    font-family: var(--cbh-theme-font-heading);
+    color: var(--cbh-theme-text);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1.2;
+    margin-top: 0;
+}
+
+.theme-elegant .cbh-eyebrow {
+    display: inline-block;
+    font-family: var(--cbh-theme-font-body);
+    font-size: 0.74rem;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: var(--cbh-theme-accent);
+    margin-bottom: 1rem;
+}
+
+/* Navbar */
+.theme-elegant .cbh-navbar {
+    background: var(--cbh-theme-bg);
+    border-bottom: 1px solid var(--cbh-theme-border);
+    padding: 1.35rem 0;
+}
+
+.theme-elegant .cbh-navbar.is-sticky {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(250, 247, 242, 0.94);
+    backdrop-filter: blur(8px);
+}
+
+.theme-elegant .cbh-navbar-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2rem;
+    flex-wrap: wrap;
+}
+
+.theme-elegant .cbh-brand {
+    font-family: var(--cbh-theme-font-heading);
+    font-size: 1.5rem;
+    font-style: italic;
+    color: var(--cbh-theme-text);
+    text-decoration: none;
+    letter-spacing: 0.02em;
+}
+
+.theme-elegant .cbh-nav-links {
+    display: flex;
+    align-items: center;
+    gap: 2rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.theme-elegant .cbh-nav-links a {
+    color: var(--cbh-theme-muted);
+    font-size: 0.85rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    text-decoration: none;
+    transition: color 0.2s ease;
+}
+
+.theme-elegant .cbh-nav-links a:hover {
+    color: var(--cbh-theme-primary);
+}
+
+/* Hero */
+.theme-elegant .cbh-hero {
+    padding: var(--cbh-theme-section-spacing) 0;
+}
+
+.theme-elegant .cbh-hero-editorial {
+    background: var(--cbh-theme-surface);
+    border: 1px solid var(--cbh-theme-border);
+    border-radius: var(--cbh-theme-card-radius);
+    padding: 4.5rem 3.5rem;
+    text-align: center;
+    box-shadow: 0 20px 50px rgba(35, 31, 32, 0.05);
+}
+
+.theme-elegant .cbh-hero-title {
+    font-size: clamp(2.25rem, 4.4vw, 3.65rem);
+    margin-bottom: 1.25rem;
+}
+
+.theme-elegant .cbh-hero-subtitle {
+    max-width: 640px;
+    margin: 0 auto 2.25rem;
+    color: var(--cbh-theme-muted);
+    font-size: 1.15rem;
+}
+
+.theme-elegant .cbh-flourish {
+    width: 64px;
+    height: 1px;
+    background: var(--cbh-theme-accent);
+    margin: 1.5rem auto;
+}
+
+/* Buttons */
+.theme-elegant .cbh-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.85rem 2.2rem;
+    font-size: 0.84rem;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    text-decoration: none;
+    border-radius: var(--cbh-theme-btn-radius);
+    transition: all 0.25s ease;
+    cursor: pointer;
+}
+
+.theme-elegant .cbh-btn-primary {
+    background-color: var(--cbh-theme-primary);
+    color: #ffffff;
+    border: 1px solid var(--cbh-theme-primary);
+}
+
+.theme-elegant .cbh-btn-primary:hover {
+    background-color: var(--cbh-theme-secondary);
+    border-color: var(--cbh-theme-secondary);
+}
+
+.theme-elegant .cbh-btn-secondary {
+    background: transparent;
+    color: var(--cbh-theme-primary);
+    border: 1px solid var(--cbh-theme-accent);
+}
+
+.theme-elegant .cbh-btn-secondary:hover {
+    background: var(--cbh-theme-accent);
+    color: #ffffff;
+}
+
+/* Sections & Cards */
+.theme-elegant .cbh-section {
+    padding: calc(var(--cbh-theme-section-spacing) * 0.75) 0;
+}
+
+.theme-elegant .cbh-section-panel {
+    background: var(--cbh-theme-surface);
+    border: 1px solid var(--cbh-theme-border);
+    border-top: 2px solid var(--cbh-theme-accent);
+    border-radius: var(--cbh-theme-card-radius);
+    padding: 3rem;
+}
+
+.theme-elegant .cbh-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 2rem;
+    margin-top: 2.25rem;
+}
+
+.theme-elegant .cbh-card {
+    background: var(--cbh-theme-surface);
+    border: 1px solid var(--cbh-theme-border);
+    border-radius: var(--cbh-theme-card-radius);
+    padding: 2.25rem;
+    box-shadow: 0 10px 30px rgba(35, 31, 32, 0.04);
+}
+
+.theme-elegant .cbh-card-title {
+    font-size: 1.3rem;
+    margin-bottom: 0.65rem;
+}
+
+.theme-elegant .cbh-card-text {
+    color: var(--cbh-theme-muted);
+    margin: 0;
+}
+
+/* Footer */
+.theme-elegant .cbh-footer {
+    margin-top: 5rem;
+    border-top: 1px solid var(--cbh-theme-border);
+    padding: 3rem 0;
+    text-align: center;
+    color: var(--cbh-theme-muted);
+    font-size: 0.9rem;
+}

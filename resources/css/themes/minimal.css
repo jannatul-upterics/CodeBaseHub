@@ -1,0 +1,220 @@
+/* ==========================================================================
+   CodeBaseHub Minimal Theme — Lightweight Swiss Monochrome Design System
+   ========================================================================== */
+
+:root,
+[data-theme="minimal"] {
+    --cbh-theme-primary: #111111;
+    --cbh-theme-secondary: #333333;
+    --cbh-theme-accent: #525252;
+    --cbh-theme-bg: #ffffff;
+    --cbh-theme-surface: #fafafa;
+    --cbh-theme-text: #111111;
+    --cbh-theme-muted: #666666;
+    --cbh-theme-border: #e5e5e5;
+    --cbh-theme-font-heading: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --cbh-theme-font-body: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    --cbh-theme-container-width: 960px;
+    --cbh-theme-section-spacing: 3.5rem;
+    --cbh-theme-btn-radius: 0px;
+    --cbh-theme-card-radius: 0px;
+}
+
+.theme-minimal {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--cbh-theme-bg);
+    color: var(--cbh-theme-text);
+    font-family: var(--cbh-theme-font-body);
+    font-size: 0.98rem;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+}
+
+.theme-minimal .cbh-container {
+    width: 100%;
+    max-width: var(--cbh-theme-container-width);
+    margin: 0 auto;
+    padding: 0 1.5rem;
+}
+
+.theme-minimal.layout-boxed .cbh-container {
+    max-width: 1040px;
+}
+
+.theme-minimal.layout-fluid .cbh-container {
+    max-width: 92%;
+}
+
+/* Typography */
+.theme-minimal h1,
+.theme-minimal h2,
+.theme-minimal h3,
+.theme-minimal h4 {
+    font-family: var(--cbh-theme-font-heading);
+    color: var(--cbh-theme-text);
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    margin-top: 0;
+}
+
+.theme-minimal .cbh-eyebrow {
+    display: block;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--cbh-theme-muted);
+    margin-bottom: 0.85rem;
+}
+
+/* Navbar */
+.theme-minimal .cbh-navbar {
+    background: var(--cbh-theme-bg);
+    border-bottom: 1px solid var(--cbh-theme-border);
+    padding: 1.2rem 0;
+}
+
+.theme-minimal .cbh-navbar.is-sticky {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+}
+
+.theme-minimal .cbh-navbar-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem;
+    flex-wrap: wrap;
+}
+
+.theme-minimal .cbh-brand {
+    font-family: var(--cbh-theme-font-heading);
+    font-weight: 700;
+    font-size: 1rem;
+    letter-spacing: -0.02em;
+    color: var(--cbh-theme-text);
+    text-decoration: none;
+}
+
+.theme-minimal .cbh-nav-links {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.theme-minimal .cbh-nav-links a {
+    color: var(--cbh-theme-muted);
+    font-size: 0.88rem;
+    text-decoration: none;
+}
+
+.theme-minimal .cbh-nav-links a:hover {
+    color: var(--cbh-theme-text);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}
+
+/* Hero */
+.theme-minimal .cbh-hero {
+    padding: var(--cbh-theme-section-spacing) 0;
+    border-bottom: 1px solid var(--cbh-theme-border);
+}
+
+.theme-minimal .cbh-hero-title {
+    font-size: clamp(2rem, 4vw, 3rem);
+    max-width: 720px;
+    margin-bottom: 1rem;
+}
+
+.theme-minimal .cbh-hero-subtitle {
+    max-width: 600px;
+    color: var(--cbh-theme-muted);
+    font-size: 1.05rem;
+    margin-bottom: 2rem;
+}
+
+/* Buttons */
+.theme-minimal .cbh-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.7rem 1.45rem;
+    font-size: 0.88rem;
+    font-weight: 500;
+    text-decoration: none;
+    border-radius: var(--cbh-theme-btn-radius);
+    transition: background-color 0.15s ease, color 0.15s ease;
+    cursor: pointer;
+}
+
+.theme-minimal .cbh-btn-primary {
+    background: var(--cbh-theme-primary);
+    color: #ffffff;
+    border: 1px solid var(--cbh-theme-primary);
+}
+
+.theme-minimal .cbh-btn-primary:hover {
+    background: var(--cbh-theme-secondary);
+}
+
+.theme-minimal .cbh-btn-secondary {
+    background: transparent;
+    color: var(--cbh-theme-text);
+    border: 1px solid var(--cbh-theme-border);
+}
+
+.theme-minimal .cbh-btn-secondary:hover {
+    border-color: var(--cbh-theme-primary);
+}
+
+/* Sections & Cards */
+.theme-minimal .cbh-section {
+    padding: calc(var(--cbh-theme-section-spacing) * 0.75) 0;
+    border-bottom: 1px solid var(--cbh-theme-border);
+}
+
+.theme-minimal .cbh-section-panel {
+    background: var(--cbh-theme-surface);
+    border: 1px solid var(--cbh-theme-border);
+    border-radius: var(--cbh-theme-card-radius);
+    padding: 2rem;
+}
+
+.theme-minimal .cbh-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 1px;
+    background: var(--cbh-theme-border);
+    border: 1px solid var(--cbh-theme-border);
+    margin-top: 1.75rem;
+}
+
+.theme-minimal .cbh-card {
+    background: var(--cbh-theme-bg);
+    padding: 1.75rem;
+    border-radius: var(--cbh-theme-card-radius);
+}
+
+.theme-minimal .cbh-card-title {
+    font-size: 1rem;
+    margin-bottom: 0.45rem;
+}
+
+.theme-minimal .cbh-card-text {
+    color: var(--cbh-theme-muted);
+    font-size: 0.92rem;
+    margin: 0;
+}
+
+/* Footer */
+.theme-minimal .cbh-footer {
+    padding: 2.25rem 0;
+    color: var(--cbh-theme-muted);
+    font-size: 0.85rem;
+}

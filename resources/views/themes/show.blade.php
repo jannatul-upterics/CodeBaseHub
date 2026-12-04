@@ -23,6 +23,10 @@
         </div>
     </div>
     <div class="d-flex align-items-center gap-2">
+        <a href="{{ route('themes.preview', $theme) }}" class="cbh-btn cbh-btn-primary">
+            <i class="bi bi-eye"></i>
+            Live Preview
+        </a>
         <a href="{{ route('themes.edit', $theme) }}" class="cbh-btn cbh-btn-secondary">
             <i class="bi bi-pencil"></i>
             Edit Theme

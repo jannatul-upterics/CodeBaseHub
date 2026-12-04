@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\StyleResolverService;
 use Database\Factories\ThemeFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -35,6 +36,20 @@ class Theme extends Model
         'status',
         'appearance',
     ];
+
+    /**
+     * Automatically invalidate cached website theme resolutions when a theme is updated or deleted.
+     */
+    protected static function booted(): void
+    {
+        static::saved(function (self $theme): void {
+            app(StyleResolverService::class)->clearThemeCache($theme);
+        });
+
+        static::deleted(function (self $theme): void {
+            app(StyleResolverService::class)->clearThemeCache($theme);
+        });
+    }
 
     /**
      * Get the attributes that should be cast.

@@ -43,6 +43,10 @@
 
 @php
     $themeSettingsMap = $website->themeSettings->pluck('setting_value', 'setting_key')->toArray();
+    $resolvedAssignedTheme = $assignedTheme
+        ?? $website->themeSettings->firstWhere('setting_key', 'active_theme')?->theme
+        ?? $website->themes->first();
+    $resolvedPrimaryDomain = $website->primaryDomain?->domain ?? $website->domain;
 @endphp
 
 <div class="row g-4">
@@ -52,11 +56,21 @@
 
         {{-- Core Information --}}
         <div class="cbh-card mb-4">
-            <div class="cbh-card-header">
-                <h2 class="cbh-card-title">
+            <div class="cbh-card-header d-flex justify-content-between align-items-center">
+                <h2 class="cbh-card-title mb-0">
                     <i class="bi bi-info-circle" style="color:var(--cbh-brand-500);margin-right:0.375rem;"></i>
                     Core Information
                 </h2>
+                <div>
+                    @if ($website->status === 1)
+                        <span class="cbh-badge cbh-badge-success">
+                            <i class="bi bi-circle-fill" style="font-size:0.4rem;"></i>
+                            Active
+                        </span>
+                    @else
+                        <span class="cbh-badge cbh-badge-neutral">Inactive</span>
+                    @endif
+                </div>
             </div>
             <div class="cbh-card-body">
                 <div class="row g-3">
@@ -65,11 +79,15 @@
                         <div style="font-size:0.95rem;font-weight:600;color:var(--cbh-neutral-800);">{{ $website->website_name }}</div>
                     </div>
                     <div class="col-12 col-sm-6">
-                        <div style="font-size:0.75rem;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--cbh-neutral-400);margin-bottom:0.25rem;">Primary Domain</div>
-                        <a href="{{ $website->url }}" target="_blank" rel="noopener noreferrer" class="cbh-domain" style="text-decoration:none;">
-                            {{ $website->domain }}
+                        <div style="font-size:0.75rem;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--cbh-neutral-400);margin-bottom:0.25rem;">Website URL</div>
+                        <a href="{{ $website->url }}" target="_blank" rel="noopener noreferrer" class="cbh-domain" style="text-decoration:none;word-break:break-all;">
+                            {{ $website->url }}
                             <i class="bi bi-box-arrow-up-right" style="font-size:0.65rem;opacity:0.7;"></i>
                         </a>
+                    </div>
+                    <div class="col-12 col-sm-6">
+                        <div style="font-size:0.75rem;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--cbh-neutral-400);margin-bottom:0.25rem;">Primary Domain</div>
+                        <span class="cbh-domain">{{ $resolvedPrimaryDomain }}</span>
                         <span class="cbh-badge cbh-badge-neutral" style="font-size:0.7rem;margin-left:0.25rem;">{{ strtoupper($website->protocol) }}</span>
                     </div>
                     <div class="col-12 col-sm-6">
@@ -89,6 +107,18 @@
                         <div style="font-size:0.75rem;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--cbh-neutral-400);margin-bottom:0.25rem;">Template</div>
                         <div style="font-size:0.875rem;color:var(--cbh-neutral-700);">
                             {{ $website->template?->template_name ?? '—' }}
+                        </div>
+                    </div>
+                    <div class="col-12 col-sm-6">
+                        <div style="font-size:0.75rem;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--cbh-neutral-400);margin-bottom:0.25rem;">Assigned Theme</div>
+                        <div style="font-size:0.875rem;color:var(--cbh-neutral-700);">
+                            {{ $resolvedAssignedTheme?->theme_name ?? '—' }}
+                        </div>
+                    </div>
+                    <div class="col-12 col-sm-6">
+                        <div style="font-size:0.75rem;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--cbh-neutral-400);margin-bottom:0.25rem;">Protocol</div>
+                        <div style="font-size:0.875rem;color:var(--cbh-neutral-700);">
+                            <span class="cbh-badge cbh-badge-neutral">{{ strtoupper($website->protocol) }}</span>
                         </div>
                     </div>
                     @if ($website->description)
@@ -116,7 +146,16 @@
                     <i class="bi bi-database-fill" style="color:var(--cbh-brand-500);margin-right:0.375rem;"></i>
                     Tenant Database Connection
                 </h2>
-                <div>
+                <div class="d-flex align-items-center gap-2">
+                    @if ($website->databaseConnection)
+                        <span class="cbh-badge cbh-badge-success">
+                            <i class="bi bi-plug-fill me-1"></i> Connected
+                        </span>
+                    @else
+                        <span class="cbh-badge cbh-badge-neutral">
+                            <i class="bi bi-plug me-1"></i> Not Configured
+                        </span>
+                    @endif
                     @if ($website->provisioning_status === 'provisioned')
                         <span class="cbh-badge cbh-badge-success">
                             <i class="bi bi-database-check me-1"></i> Provisioned
@@ -134,6 +173,9 @@
                             <i class="bi bi-database-dash me-1"></i> Pending
                         </span>
                     @endif
+                    <a href="{{ route('websites.database.index', $website) }}" class="cbh-btn cbh-btn-secondary cbh-btn-sm">
+                        Manage Database
+                    </a>
                 </div>
             </div>
             <div class="cbh-card-body">
@@ -214,7 +256,10 @@
                         <tbody>
                             @foreach ($website->domains as $domain)
                                 <tr>
-                                    <td class="cbh-domain">{{ $domain->domain }}</td>
+                                    <td class="cbh-domain">
+                                        {{ $domain->domain }}
+                                        <span class="cbh-badge cbh-badge-neutral" style="font-size:0.65rem;margin-left:0.25rem;">{{ strtoupper($domain->resolvedProtocol()) }}</span>
+                                    </td>
                                     <td>
                                         @if ($domain->is_primary)
                                             <span class="cbh-badge cbh-badge-primary">Primary</span>

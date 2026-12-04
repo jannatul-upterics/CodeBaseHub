@@ -1,0 +1,280 @@
+/* ==========================================================================
+   CodeBaseHub Modern Theme — Contemporary Sans Grid Design System
+   ========================================================================== */
+
+:root,
+[data-theme="modern"] {
+    --cbh-theme-primary: #2563eb;
+    --cbh-theme-secondary: #1e293b;
+    --cbh-theme-accent: #06b6d4;
+    --cbh-theme-bg: #f8fafc;
+    --cbh-theme-surface: #ffffff;
+    --cbh-theme-text: #0f172a;
+    --cbh-theme-muted: #475569;
+    --cbh-theme-border: #e2e8f0;
+    --cbh-theme-font-heading: 'Plus Jakarta Sans', 'Instrument Sans', system-ui, -apple-system, sans-serif;
+    --cbh-theme-font-body: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    --cbh-theme-container-width: 1200px;
+    --cbh-theme-section-spacing: 4rem;
+    --cbh-theme-btn-radius: 10px;
+    --cbh-theme-card-radius: 16px;
+}
+
+.theme-modern {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--cbh-theme-bg);
+    background-image: radial-gradient(rgba(37, 99, 235, 0.07) 1px, transparent 1px);
+    background-size: 24px 24px;
+    color: var(--cbh-theme-text);
+    font-family: var(--cbh-theme-font-body);
+    font-size: 1rem;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+}
+
+.theme-modern .cbh-container {
+    width: 100%;
+    max-width: var(--cbh-theme-container-width);
+    margin: 0 auto;
+    padding: 0 1.5rem;
+}
+
+.theme-modern.layout-boxed .cbh-container {
+    max-width: 1120px;
+}
+
+.theme-modern.layout-narrow .cbh-container {
+    max-width: 860px;
+}
+
+/* Typography */
+.theme-modern h1,
+.theme-modern h2,
+.theme-modern h3,
+.theme-modern h4 {
+    font-family: var(--cbh-theme-font-heading);
+    color: var(--cbh-theme-text);
+    letter-spacing: -0.025em;
+    font-weight: 700;
+    line-height: 1.15;
+    margin-top: 0;
+}
+
+.theme-modern .cbh-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.3rem 0.85rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--cbh-theme-primary);
+    background: rgba(37, 99, 235, 0.1);
+    margin-bottom: 1rem;
+}
+
+/* Navbar */
+.theme-modern .cbh-navbar {
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--cbh-theme-border);
+    padding: 1rem 0;
+}
+
+.theme-modern .cbh-navbar.is-sticky {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+}
+
+.theme-modern .cbh-navbar-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem;
+    flex-wrap: wrap;
+}
+
+.theme-modern .cbh-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.65rem;
+    font-family: var(--cbh-theme-font-heading);
+    font-weight: 800;
+    font-size: 1.15rem;
+    color: var(--cbh-theme-text);
+    text-decoration: none;
+}
+
+.theme-modern .cbh-brand-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 4px;
+    background: linear-gradient(135deg, var(--cbh-theme-primary), var(--cbh-theme-accent));
+}
+
+.theme-modern .cbh-nav-links {
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.theme-modern .cbh-nav-links a {
+    color: var(--cbh-theme-muted);
+    font-size: 0.92rem;
+    font-weight: 500;
+    text-decoration: none;
+    transition: color 0.18s ease;
+}
+
+.theme-modern .cbh-nav-links a:hover {
+    color: var(--cbh-theme-primary);
+}
+
+/* Hero */
+.theme-modern .cbh-hero {
+    padding: var(--cbh-theme-section-spacing) 0;
+}
+
+.theme-modern .cbh-hero-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr);
+    gap: 2.5rem;
+    align-items: center;
+    background: var(--cbh-theme-surface);
+    border: 1px solid var(--cbh-theme-border);
+    border-radius: calc(var(--cbh-theme-card-radius) + 4px);
+    padding: 3.5rem;
+    box-shadow: 0 20px 45px rgba(15, 23, 42, 0.06);
+}
+
+@media (max-width: 768px) {
+    .theme-modern .cbh-hero-split {
+        grid-template-columns: 1fr;
+        padding: 2rem;
+    }
+}
+
+.theme-modern .cbh-hero-title {
+    font-size: clamp(2rem, 4vw, 3.25rem);
+    margin-bottom: 1rem;
+}
+
+.theme-modern .cbh-hero-subtitle {
+    color: var(--cbh-theme-muted);
+    font-size: 1.125rem;
+    margin-bottom: 2rem;
+}
+
+.theme-modern .cbh-hero-visual {
+    background: linear-gradient(135deg, var(--cbh-theme-primary), var(--cbh-theme-accent));
+    border-radius: var(--cbh-theme-card-radius);
+    padding: 2rem;
+    color: #ffffff;
+    box-shadow: 0 16px 32px rgba(37, 99, 235, 0.22);
+}
+
+/* Buttons */
+.theme-modern .cbh-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.78rem 1.5rem;
+    font-weight: 600;
+    font-size: 0.95rem;
+    text-decoration: none;
+    border-radius: var(--cbh-theme-btn-radius);
+    transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+    cursor: pointer;
+}
+
+.theme-modern .cbh-btn-primary {
+    background: var(--cbh-theme-primary);
+    color: #ffffff;
+    border: 1px solid transparent;
+    box-shadow: 0 8px 18px rgba(37, 99, 235, 0.24);
+}
+
+.theme-modern .cbh-btn-primary:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 24px rgba(37, 99, 235, 0.3);
+}
+
+.theme-modern .cbh-btn-secondary {
+    background: var(--cbh-theme-surface);
+    color: var(--cbh-theme-text);
+    border: 1px solid var(--cbh-theme-border);
+}
+
+.theme-modern .cbh-btn-secondary:hover {
+    border-color: var(--cbh-theme-primary);
+    color: var(--cbh-theme-primary);
+}
+
+/* Sections & Cards */
+.theme-modern .cbh-section {
+    padding: calc(var(--cbh-theme-section-spacing) * 0.75) 0;
+}
+
+.theme-modern .cbh-section-panel {
+    background: var(--cbh-theme-surface);
+    border: 1px solid var(--cbh-theme-border);
+    border-radius: var(--cbh-theme-card-radius);
+    padding: 2.5rem;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.05);
+}
+
+.theme-modern .cbh-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 1.5rem;
+    margin-top: 1.75rem;
+}
+
+.theme-modern .cbh-card {
+    background: var(--cbh-theme-surface);
+    border: 1px solid var(--cbh-theme-border);
+    border-radius: var(--cbh-theme-card-radius);
+    padding: 1.75rem;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.04);
+    transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.theme-modern .cbh-card:hover {
+    transform: translateY(-3px);
+    border-color: var(--cbh-theme-primary);
+}
+
+.theme-modern .cbh-card-badge {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--cbh-theme-primary);
+    margin-bottom: 0.5rem;
+}
+
+.theme-modern .cbh-card-title {
+    font-size: 1.15rem;
+    margin-bottom: 0.5rem;
+}
+
+.theme-modern .cbh-card-text {
+    color: var(--cbh-theme-muted);
+    margin: 0;
+}
+
+/* Footer */
+.theme-modern .cbh-footer {
+    margin-top: 4rem;
+    background: var(--cbh-theme-surface);
+    border-top: 1px solid var(--cbh-theme-border);
+    padding: 2.5rem 0;
+    color: var(--cbh-theme-muted);
+    font-size: 0.9rem;
+}

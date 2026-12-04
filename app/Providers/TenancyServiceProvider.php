@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Tenancy\Bootstrappers\WebsiteDatabaseTenancyBootstrapper;
+use App\Tenancy\Resolvers\ActiveDomainTenantResolver;
 use Illuminate\Console\Application as Artisan;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\Console\Seeds\SeedCommand;
@@ -15,6 +16,7 @@ use Stancl\JobPipeline\JobPipeline;
 use Stancl\Tenancy\Events;
 use Stancl\Tenancy\Listeners;
 use Stancl\Tenancy\Middleware;
+use Stancl\Tenancy\Resolvers\DomainTenantResolver;
 
 class TenancyServiceProvider extends ServiceProvider
 {
@@ -80,6 +82,7 @@ class TenancyServiceProvider extends ServiceProvider
     public function register()
     {
         $this->app->singleton(WebsiteDatabaseTenancyBootstrapper::class);
+        $this->app->bind(DomainTenantResolver::class, ActiveDomainTenantResolver::class);
     }
 
     public function boot()

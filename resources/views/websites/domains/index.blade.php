@@ -19,29 +19,59 @@
             <form method="POST" action="{{ route('websites.domains.store', $website) }}" novalidate>
                 @csrf
                 <div class="cbh-card-body p-4">
+                    @if ($errors->any())
+                        <div class="cbh-alert cbh-alert-danger mb-3" role="alert">
+                            <i class="bi bi-exclamation-triangle-fill cbh-alert-icon"></i>
+                            <div>
+                                <strong>Please fix the following errors:</strong>
+                                <ul class="mb-0 mt-1 ps-3" style="font-size:0.82rem;">
+                                    @foreach ($errors->all() as $error)
+                                        <li>{{ $error }}</li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        </div>
+                    @endif
+
                     <div class="row g-3">
-                        <div class="col-12 col-md-8">
-                            <label for="domain_name" class="cbh-form-label">
+                        <div class="col-12 col-md-6">
+                            <label for="domain" class="cbh-form-label">
                                 Domain Hostname <span class="text-danger">*</span>
                             </label>
                             <input type="text"
-                                   id="domain_name"
-                                   name="domain_name"
-                                   value="{{ old('domain_name') }}"
-                                   class="cbh-input font-monospace @error('domain_name') is-invalid @enderror"
+                                   id="domain"
+                                   name="domain"
+                                   value="{{ old('domain') }}"
+                                   class="cbh-input font-monospace @error('domain') is-invalid @enderror"
                                    placeholder="e.g. portal.mybrand.com"
                                    required>
-                            @error('domain_name')
+                            @error('domain')
                                 <div class="cbh-form-error">{{ $message }}</div>
                             @enderror
                         </div>
 
-                        <div class="col-12 col-md-4">
+                        <div class="col-12 col-md-3">
+                            <label for="protocol" class="cbh-form-label">
+                                Protocol <span class="text-danger">*</span>
+                            </label>
+                            <select id="protocol" name="protocol" class="cbh-select @error('protocol') is-invalid @enderror" required>
+                                <option value="https" {{ old('protocol', 'https') === 'https' ? 'selected' : '' }}>HTTPS</option>
+                                <option value="http" {{ old('protocol', 'https') === 'http' ? 'selected' : '' }}>HTTP</option>
+                            </select>
+                            @error('protocol')
+                                <div class="cbh-form-error">{{ $message }}</div>
+                            @enderror
+                        </div>
+
+                        <div class="col-12 col-md-3">
                             <label for="status" class="cbh-form-label">Status</label>
                             <select id="status" name="status" class="cbh-select @error('status') is-invalid @enderror">
-                                <option value="1" selected>Active</option>
-                                <option value="0">Disabled</option>
+                                <option value="1" {{ old('status', '1') === '1' ? 'selected' : '' }}>Active</option>
+                                <option value="0" {{ old('status', '1') === '0' ? 'selected' : '' }}>Disabled</option>
                             </select>
+                            @error('status')
+                                <div class="cbh-form-error">{{ $message }}</div>
+                            @enderror
                         </div>
 
                         <div class="col-12">
@@ -94,7 +124,7 @@
                 </div>
                 <div class="d-flex align-items-center gap-2 text-muted" style="font-size:0.75rem;">
                     <i class="bi bi-shield-check text-success"></i>
-                    SSL certificates are issued automatically upon successful DNS resolution.
+                    Verify checks active A/CNAME DNS records and tests port 443 for a valid SSL certificate.
                 </div>
             </div>
         </div>
@@ -114,10 +144,11 @@
         <table class="cbh-table">
             <thead>
                 <tr>
-                    <th>Domain Name</th>
+                    <th>Domain</th>
+                    <th>Protocol</th>
                     <th>Type</th>
                     <th>DNS Verification</th>
-                    <th>SSL Encryption</th>
+                    <th>SSL Status</th>
                     <th>Status</th>
                     <th class="text-end">Actions</th>
                 </tr>
@@ -128,10 +159,21 @@
                         <td>
                             <div class="d-flex align-items-center gap-2">
                                 <i class="bi bi-hdd-network text-teal" style="font-size:1.1rem; color:#0d9488;"></i>
-                                <span class="fw-bold font-monospace text-dark" style="font-size:0.885rem;">
-                                    {{ $d->domain_name }}
-                                </span>
+                                <div>
+                                    <a href="{{ $d->url }}"
+                                       target="_blank"
+                                       rel="noopener noreferrer"
+                                       class="fw-bold font-monospace text-dark text-decoration-none"
+                                       style="font-size:0.885rem;">
+                                        {{ $d->domain }}
+                                        <i class="bi bi-box-arrow-up-right" style="font-size:0.65rem;opacity:0.65;"></i>
+                                    </a>
+                                    <div class="text-muted font-monospace" style="font-size:0.72rem;">{{ $d->url }}</div>
+                                </div>
                             </div>
+                        </td>
+                        <td>
+                            <span class="cbh-badge cbh-badge-neutral">{{ strtoupper($d->resolvedProtocol()) }}</span>
                         </td>
                         <td>
                             @if ($d->is_primary)
@@ -140,7 +182,7 @@
                                     Primary Domain
                                 </span>
                             @else
-                                <span class="cbh-badge cbh-badge-neutral">Alias</span>
+                                <span class="cbh-badge cbh-badge-neutral">Alias / Secondary</span>
                             @endif
                         </td>
                         <td>
@@ -163,7 +205,10 @@
                                     Active SSL
                                 </span>
                             @else
-                                <span class="cbh-badge cbh-badge-neutral">No SSL</span>
+                                <span class="cbh-badge cbh-badge-neutral" title="No valid SSL certificate verified on port 443">
+                                    <i class="bi bi-unlock me-1"></i>
+                                    No SSL
+                                </span>
                             @endif
                         </td>
                         <td>
@@ -174,7 +219,20 @@
                             @endif
                         </td>
                         <td class="text-end">
-                            <div class="d-inline-flex gap-1">
+                            <div class="d-inline-flex gap-1 align-items-center">
+                                {{-- Quick Activate / Disable Button --}}
+                                <form method="POST" action="{{ route('websites.domains.status', [$website, $d]) }}" class="m-0">
+                                    @csrf
+                                    @method('PATCH')
+                                    <input type="hidden" name="status" value="{{ $d->status === 1 ? 0 : 1 }}">
+                                    <button type="submit"
+                                            class="cbh-btn {{ $d->status === 1 ? 'cbh-btn-secondary' : 'cbh-btn-primary' }} cbh-btn-sm"
+                                            title="{{ $d->status === 1 ? 'Disable domain' : 'Activate domain' }}">
+                                        <i class="bi {{ $d->status === 1 ? 'bi-pause-circle' : 'bi-play-circle' }}"></i>
+                                        {{ $d->status === 1 ? 'Disable' : 'Activate' }}
+                                    </button>
+                                </form>
+
                                 {{-- Make Primary Button --}}
                                 @if (!$d->is_primary)
                                     <form method="POST" action="{{ route('websites.domains.primary', [$website, $d]) }}" class="m-0">
@@ -189,8 +247,7 @@
                                 {{-- Verify DNS Button --}}
                                 <form method="POST" action="{{ route('websites.domains.verify', [$website, $d]) }}" class="m-0">
                                     @csrf
-                                    <input type="hidden" name="force_verify" value="1">
-                                    <button type="submit" class="cbh-btn cbh-btn-secondary cbh-btn-sm" title="Verify DNS records and test SSL">
+                                    <button type="submit" class="cbh-btn cbh-btn-secondary cbh-btn-sm" title="Verify DNS records and test SSL certificate">
                                         <i class="bi bi-arrow-repeat"></i>
                                         Verify
                                     </button>
@@ -220,7 +277,7 @@
                                 <div class="modal-dialog modal-dialog-centered">
                                     <div class="modal-content" style="text-align:left; border-radius:12px;">
                                         <div class="modal-header border-bottom">
-                                            <h5 class="modal-title fw-bold">Edit Domain: {{ $d->domain_name }}</h5>
+                                            <h5 class="modal-title fw-bold">Edit Domain: {{ $d->domain }}</h5>
                                             <button type="button" class="btn-close btn-sm" data-bs-dismiss="modal"></button>
                                         </div>
                                         <form method="POST" action="{{ route('websites.domains.update', [$website, $d]) }}">
@@ -228,18 +285,32 @@
                                             @method('PUT')
                                             <div class="modal-body p-4">
                                                 <div class="mb-3">
-                                                    <label class="cbh-form-label">Domain Name <span class="text-danger">*</span></label>
-                                                    <input type="text" name="domain_name" class="cbh-input font-monospace" value="{{ old('domain_name', $d->domain_name) }}" required>
+                                                    <label class="cbh-form-label" for="edit_domain_{{ $d->id }}">Domain Hostname <span class="text-danger">*</span></label>
+                                                    <input type="text"
+                                                           id="edit_domain_{{ $d->id }}"
+                                                           name="domain"
+                                                           class="cbh-input font-monospace"
+                                                           value="{{ $d->domain }}"
+                                                           required>
                                                 </div>
-                                                <div class="mb-3">
-                                                    <label class="cbh-form-label">Status</label>
-                                                    <select name="status" class="cbh-select">
-                                                        <option value="1" {{ old('status', (string)$d->status) === '1' ? 'selected' : '' }}>Active</option>
-                                                        <option value="0" {{ old('status', (string)$d->status) === '0' ? 'selected' : '' }}>Disabled</option>
-                                                    </select>
+                                                <div class="row g-3 mb-3">
+                                                    <div class="col-12 col-sm-6">
+                                                        <label class="cbh-form-label" for="edit_protocol_{{ $d->id }}">Protocol <span class="text-danger">*</span></label>
+                                                        <select id="edit_protocol_{{ $d->id }}" name="protocol" class="cbh-select" required>
+                                                            <option value="https" {{ $d->resolvedProtocol() === 'https' ? 'selected' : '' }}>HTTPS (https://)</option>
+                                                            <option value="http" {{ $d->resolvedProtocol() === 'http' ? 'selected' : '' }}>HTTP (http://)</option>
+                                                        </select>
+                                                    </div>
+                                                    <div class="col-12 col-sm-6">
+                                                        <label class="cbh-form-label" for="edit_status_{{ $d->id }}">Status</label>
+                                                        <select id="edit_status_{{ $d->id }}" name="status" class="cbh-select">
+                                                            <option value="1" {{ (int) $d->status === 1 ? 'selected' : '' }}>Active</option>
+                                                            <option value="0" {{ (int) $d->status === 0 ? 'selected' : '' }}>Disabled</option>
+                                                        </select>
+                                                    </div>
                                                 </div>
                                                 <div class="form-check form-switch">
-                                                    <input class="form-check-input" type="checkbox" role="switch" id="is_primary_{{ $d->id }}" name="is_primary" value="1" {{ old('is_primary', $d->is_primary) ? 'checked' : '' }}>
+                                                    <input class="form-check-input" type="checkbox" role="switch" id="is_primary_{{ $d->id }}" name="is_primary" value="1" {{ $d->is_primary ? 'checked' : '' }}>
                                                     <label class="form-check-label fw-semibold" for="is_primary_{{ $d->id }}">
                                                         Primary Routing Domain
                                                     </label>
@@ -272,7 +343,7 @@
                                             @csrf
                                             @method('DELETE')
                                             <div class="modal-body py-3">
-                                                <p class="mb-1">Are you sure you want to remove domain <strong>{{ $d->domain_name }}</strong>?</p>
+                                                <p class="mb-1">Are you sure you want to remove domain <strong>{{ $d->domain }}</strong>?</p>
                                                 <p class="text-muted small mb-0">Incoming traffic to this hostname will no longer route to {{ $website->website_name }}.</p>
                                             </div>
                                             <div class="modal-footer border-top">
@@ -290,7 +361,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="6">
+                        <td colspan="7">
                             <x-empty-state
                                 icon="bi-hdd-network"
                                 title="No domains registered"

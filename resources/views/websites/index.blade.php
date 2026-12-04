@@ -19,11 +19,21 @@
     </a>
 </div>
 
+@php
+    $hasActiveFilters = $search !== ''
+        || $provider !== ''
+        || $status !== ''
+        || ($customerId ?? '') !== ''
+        || ($templateId ?? '') !== ''
+        || ($themeId ?? '') !== ''
+        || ($template ?? '') !== '';
+@endphp
+
 {{-- Search + Filter Bar --}}
 <div class="cbh-card mb-4">
     <div class="cbh-card-body" style="padding:0.875rem 1.25rem;">
         <form method="GET" action="{{ route('websites.index') }}" id="filterForm">
-            <div class="cbh-toolbar">
+            <div class="cbh-toolbar" style="flex-wrap:wrap;gap:0.625rem;">
                 {{-- Search --}}
                 <div class="cbh-search-wrap" style="flex:2;min-width:220px;">
                     <i class="bi bi-search cbh-search-icon"></i>
@@ -31,14 +41,28 @@
                            name="search"
                            value="{{ $search }}"
                            class="cbh-input cbh-search-input"
-                           placeholder="Search by name, domain, or provider…"
+                           placeholder="Search by name, domain, customer, or provider…"
                            aria-label="Search websites">
                 </div>
+
+                {{-- Customer Filter --}}
+                <select name="customer_id"
+                        class="cbh-select"
+                        style="flex:1;min-width:150px;max-width:200px;"
+                        onchange="this.form.submit()"
+                        aria-label="Filter by customer">
+                    <option value="">All Customers</option>
+                    @foreach ($customers ?? [] as $c)
+                        <option value="{{ $c->id }}" {{ (string) ($customerId ?? '') === (string) $c->id ? 'selected' : '' }}>
+                            {{ $c->name }}
+                        </option>
+                    @endforeach
+                </select>
 
                 {{-- Provider Filter --}}
                 <select name="provider"
                         class="cbh-select"
-                        style="flex:1;min-width:150px;max-width:200px;"
+                        style="flex:1;min-width:140px;max-width:180px;"
                         onchange="this.form.submit()"
                         aria-label="Filter by provider">
                     <option value="">All Providers</option>
@@ -49,10 +73,38 @@
                     @endforeach
                 </select>
 
+                {{-- Template Filter --}}
+                <select name="template_id"
+                        class="cbh-select"
+                        style="flex:1;min-width:150px;max-width:200px;"
+                        onchange="this.form.submit()"
+                        aria-label="Filter by template">
+                    <option value="">All Templates</option>
+                    @foreach ($templates ?? [] as $tpl)
+                        <option value="{{ $tpl->id }}" {{ (string) ($templateId ?? '') === (string) $tpl->id ? 'selected' : '' }}>
+                            {{ $tpl->template_name }}
+                        </option>
+                    @endforeach
+                </select>
+
+                {{-- Theme Filter --}}
+                <select name="theme_id"
+                        class="cbh-select"
+                        style="flex:1;min-width:140px;max-width:190px;"
+                        onchange="this.form.submit()"
+                        aria-label="Filter by theme">
+                    <option value="">All Themes</option>
+                    @foreach ($themes ?? [] as $th)
+                        <option value="{{ $th->id }}" {{ (string) ($themeId ?? '') === (string) $th->id ? 'selected' : '' }}>
+                            {{ $th->theme_name }}
+                        </option>
+                    @endforeach
+                </select>
+
                 {{-- Status Filter --}}
                 <select name="status"
                         class="cbh-select"
-                        style="flex:1;min-width:130px;max-width:170px;"
+                        style="flex:1;min-width:130px;max-width:160px;"
                         onchange="this.form.submit()"
                         aria-label="Filter by status">
                     <option value="">All Statuses</option>
@@ -65,7 +117,7 @@
                     <i class="bi bi-search"></i>
                     Search
                 </button>
-                @if ($search !== '' || $provider !== '' || $status !== '' || ($template ?? '') !== '')
+                @if ($hasActiveFilters)
                     <a href="{{ route('websites.index') }}" class="cbh-btn cbh-btn-secondary">
                         <i class="bi bi-x-circle"></i>
                         Clear Search Filters
@@ -77,12 +129,21 @@
 </div>
 
 {{-- Active Filters Indicator --}}
-@if ($search !== '' || $provider !== '' || $status !== '' || ($template ?? '') !== '')
+@if ($hasActiveFilters)
     <div class="cbh-alert cbh-alert-warning" style="margin-bottom:1rem;">
         <i class="bi bi-funnel-fill cbh-alert-icon"></i>
         <div>
             <strong>Active Filters:</strong>
             @if ($search !== '') <span class="cbh-badge cbh-badge-primary" style="margin-left:0.25rem;">Keyword: "{{ $search }}"</span> @endif
+            @if (($customerId ?? '') !== '')
+                <span class="cbh-badge cbh-badge-neutral" style="margin-left:0.25rem;">Customer: {{ ($customers ?? collect())->firstWhere('id', (int) $customerId)?->name ?? '#'.$customerId }}</span>
+            @endif
+            @if (($templateId ?? '') !== '')
+                <span class="cbh-badge cbh-badge-primary" style="margin-left:0.25rem;">Template: {{ ($templates ?? collect())->firstWhere('id', (int) $templateId)?->template_name ?? '#'.$templateId }}</span>
+            @endif
+            @if (($themeId ?? '') !== '')
+                <span class="cbh-badge cbh-badge-primary" style="margin-left:0.25rem;">Theme: {{ ($themes ?? collect())->firstWhere('id', (int) $themeId)?->theme_name ?? '#'.$themeId }}</span>
+            @endif
             @if (($template ?? '') !== '') <span class="cbh-badge cbh-badge-primary" style="margin-left:0.25rem;">Template: {{ $template }}</span> @endif
             @if ($provider !== '') <span class="cbh-badge cbh-badge-neutral" style="margin-left:0.25rem;">Provider: {{ ucfirst($provider) }}</span> @endif
             @if ($status !== '') <span class="cbh-badge cbh-badge-neutral" style="margin-left:0.25rem;">Status: {{ $status === '1' ? 'Active' : 'Inactive' }}</span> @endif
@@ -210,6 +271,17 @@
                         {{-- Actions --}}
                         <td style="text-align:right;padding-right:1.25rem;">
                             <div style="display:flex;align-items:center;justify-content:flex-end;gap:0.375rem;">
+                                <form method="POST" action="{{ route('websites.status', $website) }}" class="m-0 d-inline">
+                                    @csrf
+                                    @method('PATCH')
+                                    <input type="hidden" name="status" value="{{ $website->status === 1 ? 0 : 1 }}">
+                                    <button type="submit"
+                                            class="cbh-btn {{ $website->status === 1 ? 'cbh-btn-secondary' : 'cbh-btn-primary' }} cbh-btn-sm"
+                                            title="{{ $website->status === 1 ? 'Deactivate website' : 'Activate website' }}">
+                                        <i class="bi {{ $website->status === 1 ? 'bi-pause-circle' : 'bi-play-circle' }}"></i>
+                                        {{ $website->status === 1 ? 'Deactivate' : 'Activate' }}
+                                    </button>
+                                </form>
                                 <a href="{{ route('websites.show', $website) }}"
                                    class="cbh-btn cbh-btn-ghost cbh-btn-sm"
                                    title="View details">
@@ -237,13 +309,13 @@
                         <td colspan="7">
                             <div class="cbh-empty">
                                 <div class="cbh-empty-icon">
-                                    @if ($search !== '' || $provider !== '' || $status !== '')
+                                    @if ($hasActiveFilters)
                                         <i class="bi bi-search"></i>
                                     @else
                                         <i class="bi bi-globe2"></i>
                                     @endif
                                 </div>
-                                @if ($search !== '' || $provider !== '' || $status !== '' || ($template ?? '') !== '')
+                                @if ($hasActiveFilters)
                                     <p class="cbh-empty-title">No matching websites found</p>
                                     <p class="cbh-empty-body">Try clearing your search filters or adjusting the criteria.</p>
                                     <a href="{{ route('websites.index') }}" class="cbh-btn cbh-btn-secondary">

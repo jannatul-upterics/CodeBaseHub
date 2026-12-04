@@ -33,6 +33,9 @@ class WebsiteDatabaseConnection extends Model
         'database',
         'username',
         'password',
+        'last_tested_at',
+        'last_test_status',
+        'last_test_message',
     ];
 
     /**
@@ -45,7 +48,16 @@ class WebsiteDatabaseConnection extends Model
         return [
             'port' => 'integer',
             'password' => 'encrypted',
+            'last_tested_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Determine whether the connection passed its latest verification test.
+     */
+    public function isVerified(): bool
+    {
+        return $this->last_test_status === 'verified';
     }
 
     /**

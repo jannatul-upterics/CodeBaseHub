@@ -218,15 +218,19 @@
                             <div style="font-size:0.78rem;color:var(--cbh-neutral-500);">Website is live and visible</div>
                         </div>
                         <div class="form-check form-switch">
+                            <input type="hidden" name="status_submitted" value="1">
                             <input class="form-check-input"
                                    type="checkbox"
                                    role="switch"
                                    id="statusToggle"
                                    name="status"
                                    value="1"
-                                   {{ old('status', $website->status) == 1 ? 'checked' : '' }}>
+                                   {{ (int) old('status', $website->status) === 1 ? 'checked' : '' }}>
                         </div>
                     </div>
+                    @error('status')
+                        <p class="cbh-field-error mt-2 mb-0">{{ $message }}</p>
+                    @enderror
                 </div>
             </div>
 

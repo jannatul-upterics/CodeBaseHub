@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Theme;
 use App\Models\Website;
 use App\Models\WebsiteThemeSetting;
+use App\Services\StyleResolverService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -188,23 +189,6 @@ class WebsiteThemeController extends Controller
      */
     protected function defaultAppearanceFor(Website $website, ?Theme $theme = null): array
     {
-        $defaults = [
-            'primary_color' => '#2563eb',
-            'accent_color' => '#a855f7',
-            'background_color' => '#ffffff',
-            'text_color' => '#1e293b',
-            'font_family' => 'Instrument Sans',
-            'logo' => '',
-            'button_style' => 'rounded',
-            'layout_mode' => 'boxed',
-            'navbar_style' => 'sticky',
-            'custom_css' => '',
-        ];
-
-        if ($theme && is_array($theme->appearance) && ! empty($theme->appearance)) {
-            $defaults = array_merge($defaults, $theme->appearance);
-        }
-
-        return $defaults;
+        return app(StyleResolverService::class)->toLegacyDefaults($theme);
     }
 }

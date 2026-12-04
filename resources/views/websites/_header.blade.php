@@ -82,6 +82,11 @@
         <i class="bi bi-hdd-network"></i>
         <span>Domains &amp; SSL</span>
     </a>
+    <a href="{{ route('websites.database.index', $website) }}"
+       class="cbh-subnav-item {{ ($activeTab ?? '') === 'database' ? 'active' : '' }}">
+        <i class="bi bi-database"></i>
+        <span>Database</span>
+    </a>
     <a href="{{ route('websites.media.index', $website) }}"
        class="cbh-subnav-item {{ ($activeTab ?? '') === 'media' ? 'active' : '' }}">
         <i class="bi bi-images"></i>

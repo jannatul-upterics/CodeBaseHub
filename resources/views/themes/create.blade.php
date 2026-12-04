@@ -115,6 +115,8 @@
                         @enderror
                     </div>
 
+                    @include('themes.partials.appearance-editor')
+
                     <div class="d-flex align-items-center gap-2 pt-2 border-top">
                         <button type="submit" class="cbh-btn cbh-btn-primary">
                             <i class="bi bi-check-lg"></i>

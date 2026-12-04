@@ -43,6 +43,7 @@ class Website extends Model implements Tenant
         'provider',
         'template_name',
         'provisioning_status',
+        'last_provisioning_attempt_at',
         'slug',
     ];
 
@@ -55,6 +56,7 @@ class Website extends Model implements Tenant
     {
         return [
             'status' => 'integer',
+            'last_provisioning_attempt_at' => 'datetime',
         ];
     }
 

@@ -140,7 +140,7 @@
                                                type="checkbox"
                                                name="selected_pages[]"
                                                value="{{ $tPage->slug }}"
-                                               checked>
+                                               {{ (is_array(old('selected_pages')) ? in_array($tPage->slug, old('selected_pages'), true) : ! $errors->any()) ? 'checked' : '' }}>
                                         <div>
                                             <div class="d-flex align-items-center gap-2">
                                                 <strong class="text-dark" style="font-size:0.92rem;">{{ $tPage->title }}</strong>
@@ -550,15 +550,19 @@
                             <div style="font-size:0.78rem;color:var(--cbh-neutral-500);">Website is live and visible</div>
                         </div>
                         <div class="form-check form-switch">
+                            <input type="hidden" name="status_submitted" value="1">
                             <input class="form-check-input"
                                    type="checkbox"
                                    role="switch"
                                    id="statusToggle"
                                    name="status"
                                    value="1"
-                                   {{ old('status', '1') === '1' ? 'checked' : '' }}>
+                                   {{ (int) old('status', 1) === 1 ? 'checked' : '' }}>
                         </div>
                     </div>
+                    @error('status')
+                        <p class="cbh-field-error mt-2 mb-0">{{ $message }}</p>
+                    @enderror
                 </div>
             </div>
 

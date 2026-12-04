@@ -17,21 +17,33 @@
 {{-- Search & Filter Toolbar --}}
 <div class="cbh-card mb-4">
     <div class="cbh-card-body p-3">
-        <form method="GET" action="{{ route('domains.index') }}" class="cbh-toolbar">
+        <form method="GET" action="{{ route('domains.index') }}" class="cbh-toolbar" style="flex-wrap:wrap;gap:0.625rem;">
             <div class="cbh-search-wrap flex-grow-1" style="min-width: 240px;">
                 <i class="bi bi-search cbh-search-icon"></i>
                 <input type="text"
                        name="search"
                        value="{{ $search }}"
                        class="cbh-input cbh-search-input"
-                       placeholder="Search domain by hostname (e.g. example.com)…"
+                       placeholder="Search domain by hostname or website…"
                        aria-label="Search domains">
             </div>
 
-            <select name="status" class="cbh-select" style="min-width: 160px; max-width: 200px;" onchange="this.form.submit()">
+            <select name="protocol" class="cbh-select" style="min-width: 130px; max-width: 160px;" onchange="this.form.submit()" aria-label="Filter by protocol">
+                <option value="">All Protocols</option>
+                <option value="https" {{ ($protocol ?? '') === 'https' ? 'selected' : '' }}>HTTPS</option>
+                <option value="http" {{ ($protocol ?? '') === 'http' ? 'selected' : '' }}>HTTP</option>
+            </select>
+
+            <select name="status" class="cbh-select" style="min-width: 160px; max-width: 200px;" onchange="this.form.submit()" aria-label="Filter by DNS verification">
                 <option value="">All DNS Statuses</option>
                 <option value="verified" {{ $status === 'verified' ? 'selected' : '' }}>Verified DNS</option>
                 <option value="unverified" {{ $status === 'unverified' ? 'selected' : '' }}>Pending Verification</option>
+            </select>
+
+            <select name="active" class="cbh-select" style="min-width: 140px; max-width: 170px;" onchange="this.form.submit()" aria-label="Filter by active status">
+                <option value="">All States</option>
+                <option value="1" {{ ($active ?? '') === '1' ? 'selected' : '' }}>Active</option>
+                <option value="0" {{ ($active ?? '') === '0' ? 'selected' : '' }}>Disabled</option>
             </select>
 
             <button type="submit" class="cbh-btn cbh-btn-primary">
@@ -39,7 +51,7 @@
                 Filter
             </button>
 
-            @if ($search !== '' || $status !== '')
+            @if ($search !== '' || $status !== '' || ($protocol ?? '') !== '' || ($active ?? '') !== '')
                 <a href="{{ route('domains.index') }}" class="cbh-btn cbh-btn-secondary">
                     <i class="bi bi-x-circle"></i>
                     Clear
@@ -65,11 +77,13 @@
             <thead>
                 <tr>
                     <th>Domain Hostname</th>
+                    <th>Protocol</th>
                     <th>Linked Website</th>
                     <th>Routing Type</th>
                     <th>DNS Verification</th>
-                    <th>SSL Encryption</th>
+                    <th>SSL Status</th>
                     <th>Status</th>
+                    <th class="text-end">Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -78,10 +92,20 @@
                         <td>
                             <div class="d-flex align-items-center gap-2">
                                 <i class="bi bi-hdd-network text-teal" style="font-size: 1.1rem; color: #0d9488;"></i>
-                                <span class="fw-bold font-monospace text-dark" style="font-size: 0.885rem;">
-                                    {{ $d->domain }}
-                                </span>
+                                <div>
+                                    <a href="{{ $d->url }}"
+                                       target="_blank"
+                                       rel="noopener noreferrer"
+                                       class="fw-bold font-monospace text-dark text-decoration-none"
+                                       style="font-size: 0.885rem;">
+                                        {{ $d->domain }}
+                                    </a>
+                                    <div class="text-muted font-monospace" style="font-size:0.72rem;">{{ $d->url }}</div>
+                                </div>
                             </div>
+                        </td>
+                        <td>
+                            <span class="cbh-badge cbh-badge-neutral">{{ strtoupper($d->resolvedProtocol()) }}</span>
                         </td>
                         <td>
                             @if ($d->website)
@@ -127,15 +151,22 @@
                         </td>
                         <td>
                             @if ($d->status === 1)
-                                <span class="text-success fw-semibold" style="font-size: 0.82rem;">Enabled</span>
+                                <span class="cbh-badge cbh-badge-success">Active</span>
                             @else
-                                <span class="text-muted" style="font-size: 0.82rem;">Disabled</span>
+                                <span class="cbh-badge cbh-badge-neutral">Disabled</span>
+                            @endif
+                        </td>
+                        <td class="text-end">
+                            @if ($d->website)
+                                <a href="{{ route('websites.domains.index', $d->website) }}" class="cbh-btn cbh-btn-secondary cbh-btn-sm">
+                                    Manage
+                                </a>
                             @endif
                         </td>
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="6">
+                        <td colspan="8">
                             <x-empty-state
                                 icon="bi-hdd-network"
                                 title="No domains found"

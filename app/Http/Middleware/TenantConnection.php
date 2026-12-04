@@ -6,11 +6,11 @@ use App\Exceptions\TenantDatabaseConnectionException;
 use App\Models\Domain;
 use App\Models\Website;
 use App\Models\WebsiteDatabaseConnection;
+use App\Services\DomainResolutionService;
 use App\Tenancy\Bootstrappers\WebsiteDatabaseTenancyBootstrapper;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Config;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
@@ -72,29 +72,7 @@ class TenantConnection
         Website|WebsiteDatabaseConnection|array $connection,
         bool $switchDefault = false
     ): bool {
-        if ($connection instanceof Website) {
-            $connModel = $connection->databaseConnection;
-            if (! $connModel) {
-                return false;
-            }
-            $connection = $connModel;
-        }
-
-        $tenantConfig = app(WebsiteDatabaseTenancyBootstrapper::class)->buildConnectionConfig($connection);
-
-        Config::set('database.connections.tenant', $tenantConfig);
-        DB::purge('tenant');
-        DB::reconnect('tenant');
-
-        if ($switchDefault) {
-            if (self::$centralConnection === null && Config::get('database.default') !== 'tenant') {
-                self::$centralConnection = (string) Config::get('database.default');
-            }
-            Config::set('database.default', 'tenant');
-            DB::setDefaultConnection('tenant');
-        }
-
-        return true;
+        return app(WebsiteDatabaseTenancyBootstrapper::class)->configureConnection($connection, $switchDefault);
     }
 
     /**
@@ -129,13 +107,21 @@ class TenantConnection
             ?: $request->header('Host')
             ?: $request->getHost());
 
-        $host = strtolower(explode(':', $rawHost)[0]);
-
-        $website = Domain::where('domain', $host)->first()?->website;
+        $resolution = app(DomainResolutionService::class);
+        $host = $resolution->normalizeHost($rawHost);
+        $website = $resolution->resolveActiveWebsite($host);
 
         if (! $website && $request->route('website')) {
-            $websiteParam = $request->route('website');
-            $website = $websiteParam instanceof Website ? $websiteParam : Website::find($websiteParam);
+            $hasExplicitDomainHeader = $request->hasHeader('X-Tenant-Domain') || $request->hasHeader('X-Domain');
+            $domainExistsInDb = $host !== '' && Domain::where('domain', $host)->exists();
+
+            if (! $hasExplicitDomainHeader && ! $domainExistsInDb) {
+                $websiteParam = $request->route('website');
+                $candidate = $websiteParam instanceof Website ? $websiteParam : Website::find($websiteParam);
+                if ($candidate && (int) $candidate->status === 1) {
+                    $website = $candidate;
+                }
+            }
         }
 
         if (! $website) {

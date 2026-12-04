@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\NormalizesWebsiteInput;
 use App\Models\Domain;
 use App\Models\Website;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -11,12 +12,18 @@ use Illuminate\Validation\Rule;
 
 class UpdateWebsiteRequest extends FormRequest
 {
+    use NormalizesWebsiteInput;
+
     /**
      * Determine if the user is authorized to make this request.
      */
     public function authorize(): bool
     {
-        return Auth::check();
+        $website = $this->route('website');
+
+        return Auth::check()
+            && $website instanceof Website
+            && ($this->user()?->can('update', $website) ?? false);
     }
 
     /**
@@ -24,24 +31,7 @@ class UpdateWebsiteRequest extends FormRequest
      */
     protected function prepareForValidation(): void
     {
-        $merge = [];
-
-        if ($this->has('domain')) {
-            $domain = trim((string) $this->input('domain'));
-            $domain = (string) preg_replace('#^https?://#i', '', $domain);
-            $domain = rtrim($domain, '/');
-            $merge['domain'] = strtolower($domain);
-        }
-
-        if ($this->has('protocol')) {
-            $merge['protocol'] = strtolower(trim((string) $this->input('protocol')));
-        }
-
-        if ($this->has('status_submitted')) {
-            $merge['status'] = $this->boolean('status') ? 1 : 0;
-        } elseif ($this->has('status')) {
-            $merge['status'] = (int) $this->input('status');
-        }
+        $merge = $this->normalizedWebsiteFields();
 
         if (! empty($merge)) {
             $this->merge($merge);
@@ -67,6 +57,7 @@ class UpdateWebsiteRequest extends FormRequest
                 'required',
                 'string',
                 'max:255',
+                'regex:/^(?!:\/\/)([a-zA-Z0-9-_]+\.)+[a-zA-Z]{2,}$/',
                 Rule::unique('websites', 'domain')->ignore($websiteId),
                 Rule::unique('domains', 'domain')->where(fn ($query) => $query->where('tenant_id', '!=', $websiteId)),
             ],
@@ -85,13 +76,6 @@ class UpdateWebsiteRequest extends FormRequest
      */
     public function messages(): array
     {
-        return [
-            'website_name.required' => 'The website name is required.',
-            'domain.required' => 'The domain name is required.',
-            'domain.unique' => 'This domain is already registered with another website.',
-            'protocol.required' => 'The protocol is required.',
-            'protocol.in' => 'The protocol must be either http or https.',
-            'provider.required' => 'A hosting provider is required.',
-        ];
+        return $this->sharedWebsiteMessages();
     }
 }
