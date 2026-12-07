@@ -37,7 +37,10 @@ class StoreSettingRequest extends FormRequest
                 'regex:/^[a-zA-Z0-9_\-\.]+$/',
                 Rule::unique('settings', 'setting_key')->where('website_id', $websiteId),
             ],
-            'setting_value' => ['required', 'string'],
+            'setting_value' => ['nullable', 'string'],
+            'type' => ['sometimes', 'string', Rule::in(['string', 'json', 'boolean', 'integer', 'float', 'null'])],
+            'group' => ['sometimes', 'string', 'max:64', 'regex:/^[a-zA-Z0-9_\-\.]+$/'],
+            'is_public' => ['sometimes', 'boolean'],
         ];
     }
 

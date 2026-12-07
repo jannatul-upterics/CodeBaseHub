@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\PublicSitePayloadService;
 use App\Services\StyleResolverService;
 use Database\Factories\WebsiteThemeSettingFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -40,10 +41,12 @@ class WebsiteThemeSetting extends Model
     {
         static::saved(function (self $setting): void {
             app(StyleResolverService::class)->clearWebsiteCache((int) $setting->website_id);
+            app(PublicSitePayloadService::class)->invalidateWebsiteCache((int) $setting->website_id);
         });
 
         static::deleted(function (self $setting): void {
             app(StyleResolverService::class)->clearWebsiteCache((int) $setting->website_id);
+            app(PublicSitePayloadService::class)->invalidateWebsiteCache((int) $setting->website_id);
         });
     }
 

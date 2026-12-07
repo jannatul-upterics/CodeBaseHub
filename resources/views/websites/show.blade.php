@@ -367,6 +367,110 @@
     {{-- Right Column --}}
     <div class="col-12 col-lg-4">
 
+        {{-- Publish / Sync Status --}}
+        <div class="cbh-card mb-4">
+            <div class="cbh-card-header d-flex justify-content-between align-items-center">
+                <h2 class="cbh-card-title mb-0">
+                    <i class="bi bi-arrow-repeat" style="color:var(--cbh-brand-500);margin-right:0.375rem;"></i>
+                    Publish &amp; Sync Status
+                </h2>
+                @php
+                    $syncState = $website->sync_status ?? 'pending';
+                @endphp
+                @if ($syncState === 'completed')
+                    <span class="cbh-badge cbh-badge-success">Completed</span>
+                @elseif ($syncState === 'running')
+                    <span class="cbh-badge cbh-badge-info">Running</span>
+                @elseif ($syncState === 'partial')
+                    <span class="cbh-badge cbh-badge-warning">Partial</span>
+                @elseif ($syncState === 'failed')
+                    <span class="cbh-badge cbh-badge-danger">Failed</span>
+                @else
+                    <span class="cbh-badge cbh-badge-neutral">Pending</span>
+                @endif
+            </div>
+            <div class="cbh-card-body" style="font-size:0.82rem;">
+                <div class="d-flex justify-content-between mb-2">
+                    <span class="cbh-text-muted">Last Synced</span>
+                    <strong>{{ $website->last_synced_at?->diffForHumans() ?? 'Never' }}</strong>
+                </div>
+                @if (! empty($website->last_sync_error))
+                    <div class="alert alert-danger py-2 px-2 mb-2" style="font-size:0.78rem;">
+                        {{ $website->last_sync_error }}
+                    </div>
+                @endif
+                @php
+                    $syncSummary = session('sync_modules') ?? $website->last_sync_summary;
+                @endphp
+                @if (is_array($syncSummary) && ! empty($syncSummary))
+                    <div class="d-flex flex-wrap gap-1 mb-2">
+                        @foreach ($syncSummary as $modName => $modStats)
+                            @php
+                                $ok = (bool) ($modStats['success'] ?? false);
+                            @endphp
+                            <span class="cbh-badge {{ $ok ? 'cbh-badge-success' : 'cbh-badge-danger' }}" style="font-size:0.72rem;">
+                                {{ ucfirst($modName) }}: {{ $ok ? ($modStats['synced'] ?? 0) : 'Failed' }}
+                            </span>
+                        @endforeach
+                    </div>
+                @endif
+                <button type="button"
+                        class="cbh-btn cbh-btn-primary cbh-btn-sm w-100 mt-1"
+                        data-bs-toggle="modal"
+                        data-bs-target="#publishSyncAllModal-{{ $website->id }}">
+                    <i class="bi bi-cloud-upload me-1"></i>
+                    Publish / Sync All Now
+                </button>
+            </div>
+        </div>
+
+        {{-- Tenant Sync API Credential --}}
+        <div class="cbh-card mb-4">
+            <div class="cbh-card-header d-flex justify-content-between align-items-center">
+                <h2 class="cbh-card-title mb-0">
+                    <i class="bi bi-key-fill" style="color:var(--cbh-brand-500);margin-right:0.375rem;"></i>
+                    Sync API Credential
+                </h2>
+                @if (! empty($website->sync_token_hash))
+                    <span class="cbh-badge cbh-badge-success">Active</span>
+                @else
+                    <span class="cbh-badge cbh-badge-neutral">Not Set</span>
+                @endif
+            </div>
+            <div class="cbh-card-body" style="font-size:0.82rem;">
+                @if (session('generated_sync_token'))
+                    <div class="alert alert-warning p-2 mb-2" style="font-size:0.78rem;">
+                        <strong class="d-block mb-1">Copy Bearer Token (shown once):</strong>
+                        <code class="d-block text-break user-select-all">{{ session('generated_sync_token') }}</code>
+                    </div>
+                @endif
+                @if (! empty($website->sync_token_prefix))
+                    <div class="d-flex justify-content-between mb-2">
+                        <span class="cbh-text-muted">Token Prefix</span>
+                        <code>{{ $website->sync_token_prefix }}&hellip;</code>
+                    </div>
+                @endif
+                <div class="d-flex gap-2">
+                    <form method="POST" action="{{ route('websites.sync_token.rotate', $website) }}" class="flex-grow-1">
+                        @csrf
+                        <button type="submit" class="cbh-btn cbh-btn-secondary cbh-btn-sm w-100">
+                            <i class="bi bi-arrow-clockwise me-1"></i>
+                            {{ ! empty($website->sync_token_hash) ? 'Rotate Token' : 'Generate Token' }}
+                        </button>
+                    </form>
+                    @if (! empty($website->sync_token_hash))
+                        <form method="POST" action="{{ route('websites.sync_token.revoke', $website) }}">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit" class="cbh-btn cbh-btn-danger cbh-btn-sm">
+                                Revoke
+                            </button>
+                        </form>
+                    @endif
+                </div>
+            </div>
+        </div>
+
         {{-- Metadata --}}
         <div class="cbh-card mb-4">
             <div class="cbh-card-header d-flex justify-content-between align-items-center">

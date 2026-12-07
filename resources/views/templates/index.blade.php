@@ -57,21 +57,31 @@
     @forelse ($templates as $template)
         <div class="col-12 col-md-6 col-lg-4">
             <div class="cbh-card h-100 d-flex flex-column">
-                @if ($template->preview_image)
+                @if ($template->preview_image_url)
                     <div style="height: 150px; overflow: hidden; background: #f8fafc; border-top-left-radius: 10px; border-top-right-radius: 10px;">
-                        <img src="{{ $template->preview_image }}"
+                        <img src="{{ $template->preview_image_url }}"
                              alt="{{ $template->template_name }} Preview"
                              style="width: 100%; height: 100%; object-fit: cover;"
                              onerror="this.onerror=null; this.parentElement.style.display='none';">
                     </div>
                 @endif
                 <div class="p-3 bg-light border-bottom d-flex align-items-center justify-content-between">
-                    <span class="cbh-badge cbh-badge-neutral font-monospace">v{{ $template->version ?? '1.0.0' }}</span>
-                    @if ($template->status === 1)
-                        <span class="cbh-badge cbh-badge-success">Ready to Deploy</span>
-                    @else
-                        <span class="cbh-badge cbh-badge-neutral">Draft</span>
-                    @endif
+                    <div class="d-flex align-items-center gap-1">
+                        <span class="cbh-badge cbh-badge-neutral font-monospace">v{{ $template->version ?? '1.0.0' }}</span>
+                        @if ($template->category)
+                            <span class="cbh-badge cbh-badge-primary text-capitalize">{{ $template->category }}</span>
+                        @endif
+                    </div>
+                    <div class="d-flex align-items-center gap-1">
+                        @if ($template->status === 1)
+                            <span class="cbh-badge cbh-badge-success">Ready to Deploy</span>
+                        @else
+                            <span class="cbh-badge cbh-badge-neutral">Draft</span>
+                        @endif
+                        @if (($template->active_websites_count ?? 0) > 0)
+                            <span class="cbh-badge cbh-badge-neutral">{{ $template->active_websites_count }} active</span>
+                        @endif
+                    </div>
                 </div>
                 <div class="cbh-card-body flex-grow-1">
                     <div class="d-flex align-items-center gap-2 mb-2">
@@ -87,14 +97,20 @@
                         {{ $template->description ?? 'Clean responsive layout template optimized for high conversion and accessible standards.' }}
                     </p>
                 </div>
-                <div class="cbh-card-footer bg-white border-top d-flex justify-content-between align-items-center">
+                <div class="cbh-card-footer bg-white border-top d-flex justify-content-between align-items-center gap-1">
                     <a href="{{ route('templates.show', $template) }}" class="cbh-btn cbh-btn-secondary cbh-btn-sm">
                         View Blueprint
                     </a>
-                    <a href="{{ route('templates.edit', $template) }}" class="cbh-btn cbh-btn-secondary cbh-btn-sm" title="Edit Template">
-                        <i class="bi bi-pencil"></i>
-                        Edit
-                    </a>
+                    <div class="d-flex align-items-center gap-1">
+                        <a href="{{ route('templates.preview', $template) }}" class="cbh-btn cbh-btn-primary cbh-btn-sm" title="Live Template Preview">
+                            <i class="bi bi-eye"></i>
+                            Preview
+                        </a>
+                        <a href="{{ route('templates.edit', $template) }}" class="cbh-btn cbh-btn-secondary cbh-btn-sm" title="Edit Template">
+                            <i class="bi bi-pencil"></i>
+                            Edit
+                        </a>
+                    </div>
                 </div>
             </div>
         </div>

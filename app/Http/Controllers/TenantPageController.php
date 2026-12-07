@@ -2,51 +2,39 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Website;
+use App\Services\PageResolutionService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Symfony\Component\HttpFoundation\Response;
 
 class TenantPageController extends Controller
 {
+    public function __construct(
+        protected PageResolutionService $pageResolution
+    ) {}
+
     /**
-     * Render or return a published page from the active tenant database.
+     * Render or return a published page from the active tenant database strictly scoped to its domain website.
      */
     public function show(Request $request, ?string $slug = null): Response
     {
+        /** @var Website|null $website */
         $website = $request->attributes->get('website');
-        $isHome = empty($slug) || $slug === 'home';
-        $query = DB::table('pages')->where('status', 1);
-
-        if (Schema::hasColumn('pages', 'deleted_at')) {
-            $query->whereNull('deleted_at');
+        if (! $website) {
+            abort(404, 'Website not found');
         }
 
-        if ($isHome) {
-            $page = (clone $query)->where('is_homepage', 1)->first()
-                ?? (clone $query)->where('slug', 'home')->first();
-        } else {
-            $page = $query->where('slug', $slug)->first();
-        }
-
-        if (! $page) {
+        $resolved = $this->pageResolution->resolvePublicTenantPage($website, $slug);
+        if (! $resolved) {
             abort(404, 'Page not found');
         }
-
-        $sections = Schema::hasTable('page_sections')
-            ? DB::table('page_sections')->where('page_id', $page->id)->orderBy('sort_order')->get()
-            : collect();
-
-        $metadata = Schema::hasTable('metadata')
-            ? DB::table('metadata')->where('page_id', $page->id)->first()
-            : null;
 
         if ($request->wantsJson() || ! view()->exists('tenant.page')) {
             return response()->json([
                 'success' => true,
-                'page' => $page,
-                'sections' => $sections,
-                'metadata' => $metadata,
+                'page' => $resolved['page'],
+                'sections' => $resolved['sections'],
+                'metadata' => $resolved['metadata'],
                 'website' => [
                     'id' => $website->id,
                     'name' => $website->website_name,
@@ -55,6 +43,9 @@ class TenantPageController extends Controller
             ]);
         }
 
-        return response()->view('tenant.page', compact('page', 'sections', 'metadata', 'website'));
+        $resolved['isDomainRoute'] = $request->attributes->get('tenant_route_mode') === 'domain'
+            || $request->routeIs('tenant.home', 'tenant.page');
+
+        return response()->view('tenant.page', $resolved);
     }
 }

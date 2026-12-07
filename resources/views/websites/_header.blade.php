@@ -44,7 +44,14 @@
             </p>
         </div>
     </div>
-    <div style="display:flex;align-items:center;gap:0.5rem;">
+    <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+        <button type="button"
+                class="cbh-btn cbh-btn-primary"
+                data-bs-toggle="modal"
+                data-bs-target="#publishSyncAllModal-{{ $website->id }}">
+            <i class="bi bi-cloud-upload"></i>
+            Publish / Sync All
+        </button>
         <a href="{{ $website->url }}" target="_blank" rel="noopener noreferrer" class="cbh-btn cbh-btn-secondary">
             <i class="bi bi-box-arrow-up-right"></i>
             Visit Site
@@ -57,6 +64,42 @@
             <i class="bi bi-pencil"></i>
             Edit Details
         </a>
+    </div>
+</div>
+
+{{-- Publish / Sync All Confirmation Modal --}}
+<div class="modal fade" id="publishSyncAllModal-{{ $website->id }}" tabindex="-1" aria-labelledby="publishSyncAllLabel-{{ $website->id }}" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="border-radius:12px;border-color:var(--cbh-border);">
+            <div class="modal-header" style="border-bottom:1px solid var(--cbh-border);padding:1.25rem 1.5rem 1rem;">
+                <h5 class="modal-title fw-bold" id="publishSyncAllLabel-{{ $website->id }}">
+                    <i class="bi bi-cloud-upload text-primary me-1"></i>
+                    Publish &amp; Synchronize All Website Data
+                </h5>
+                <button type="button" class="btn-close btn-sm" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="POST" action="{{ route('websites.publish_sync', $website) }}">
+                @csrf
+                <div class="modal-body" style="padding:1rem 1.5rem;font-size:0.875rem;">
+                    <p class="mb-2">This will synchronize the following configuration and content for <strong>{{ $website->website_name }}</strong> to its tenant database and refresh all public API/page caches:</p>
+                    <ul class="mb-2 text-secondary" style="padding-left:1.25rem;">
+                        <li>Theme assignment, palette, typography &amp; appearance overrides</li>
+                        <li>General &amp; public/private website settings</li>
+                        <li>Media library metadata &amp; public asset URLs</li>
+                        <li>Website &amp; page SEO metadata</li>
+                        <li>Published pages, template assignments &amp; page sections</li>
+                    </ul>
+                    <p class="mb-0 text-muted" style="font-size:0.8rem;">Tenant-only local settings are preserved automatically.</p>
+                </div>
+                <div class="modal-footer" style="border-top:1px solid var(--cbh-border);padding:1rem 1.5rem;gap:0.5rem;">
+                    <button type="button" class="cbh-btn cbh-btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="cbh-btn cbh-btn-primary">
+                        <i class="bi bi-check2-circle"></i>
+                        Confirm Publish / Sync All
+                    </button>
+                </div>
+            </form>
+        </div>
     </div>
 </div>
 

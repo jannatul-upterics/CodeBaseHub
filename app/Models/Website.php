@@ -2,6 +2,10 @@
 
 namespace App\Models;
 
+use App\Services\DomainResolutionService;
+use App\Services\PageResolutionService;
+use App\Services\PublicSitePayloadService;
+use App\Services\StyleResolverService;
 use Database\Factories\WebsiteFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -19,6 +23,10 @@ class Website extends Model implements Tenant
 {
     /** @use HasFactory<WebsiteFactory> */
     use CentralConnection, HasFactory, HasInternalKeys, TenantRun;
+
+    public const STATUS_ACTIVE = 1;
+
+    public const STATUS_INACTIVE = 0;
 
     /**
      * The table associated with the model.
@@ -44,7 +52,20 @@ class Website extends Model implements Tenant
         'template_name',
         'provisioning_status',
         'last_provisioning_attempt_at',
+        'sync_status',
+        'last_synced_at',
+        'last_sync_error',
+        'last_sync_summary',
         'slug',
+    ];
+
+    /**
+     * Attributes hidden from serialization so hashed sync credentials never leak.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'sync_token_hash',
     ];
 
     /**
@@ -57,6 +78,9 @@ class Website extends Model implements Tenant
         return [
             'status' => 'integer',
             'last_provisioning_attempt_at' => 'datetime',
+            'sync_token_created_at' => 'datetime',
+            'last_synced_at' => 'datetime',
+            'last_sync_summary' => 'array',
         ];
     }
 
@@ -245,7 +269,12 @@ class Website extends Model implements Tenant
         } else {
             Setting::on($this->getConnectionName())->updateOrCreate(
                 ['website_id' => $this->id, 'setting_key' => 'provisioning_error'],
-                ['setting_value' => $error]
+                [
+                    'setting_value' => $error,
+                    'type' => 'string',
+                    'group' => 'internal',
+                    'is_public' => false,
+                ]
             );
         }
     }
@@ -389,6 +418,18 @@ class Website extends Model implements Tenant
                 $website->pendingTemplateName = null;
                 $website->unsetRelation('themes');
             }
+
+            app(StyleResolverService::class)->clearWebsiteCache((int) $website->id);
+            app(DomainResolutionService::class)->clearWebsiteDomainsCache($website);
+            app(PageResolutionService::class)->invalidateWebsitePageCache((int) $website->id);
+            app(PublicSitePayloadService::class)->invalidateWebsiteCache((int) $website->id);
+        });
+
+        static::deleted(function (self $website): void {
+            app(StyleResolverService::class)->clearWebsiteCache((int) $website->id);
+            app(DomainResolutionService::class)->clearWebsiteDomainsCache($website);
+            app(PageResolutionService::class)->invalidateWebsitePageCache((int) $website->id);
+            app(PublicSitePayloadService::class)->invalidateWebsiteCache((int) $website->id);
         });
     }
 }

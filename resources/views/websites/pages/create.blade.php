@@ -78,6 +78,29 @@
                         </div>
 
                         <div class="col-12 col-md-6">
+                            <label for="template_id" class="cbh-form-label">Page Template Layout</label>
+                            <select id="template_id" name="template_id" class="cbh-select @error('template_id') is-invalid @enderror">
+                                <option value="">
+                                    {{ $website->template ? 'Inherit Website Default (' . $website->template->template_name . ')' : 'No Explicit Template (Theme Layout Fallback)' }}
+                                </option>
+                                @foreach (($templates ?? collect()) as $tpl)
+                                    <option value="{{ $tpl->id }}" {{ (string) old('template_id', $defaultTemplateId ?? '') === (string) $tpl->id ? 'selected' : '' }}>
+                                        {{ $tpl->template_name }} ({{ $tpl->category ?? 'layout' }})
+                                    </option>
+                                @endforeach
+                            </select>
+                            <div class="form-check mt-2">
+                                <input class="form-check-input" type="checkbox" id="initialize_from_template" name="initialize_from_template" value="1" {{ old('initialize_from_template', '1') ? 'checked' : '' }}>
+                                <label class="form-check-label" style="font-size:0.78rem;" for="initialize_from_template">
+                                    Initialize default sections from template blueprint
+                                </label>
+                            </div>
+                            @error('template_id')
+                                <div class="cbh-form-error">{{ $message }}</div>
+                            @enderror
+                        </div>
+
+                        <div class="col-12 col-md-6">
                             <label for="status" class="cbh-form-label">Publishing Status</label>
                             <select id="status" name="status" class="cbh-select @error('status') is-invalid @enderror">
                                 <option value="1" {{ old('status', '1') === '1' ? 'selected' : '' }}>Published (Active)</option>

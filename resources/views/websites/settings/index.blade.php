@@ -49,17 +49,50 @@
 
                         <div class="col-12">
                             <label for="setting_value" class="cbh-form-label">
-                                Setting Value <span class="text-danger">*</span>
+                                Setting Value
                             </label>
                             <textarea id="setting_value"
                                       name="setting_value"
                                       class="cbh-input font-monospace @error('setting_value') is-invalid @enderror"
                                       rows="2"
-                                      placeholder="Value string, JSON payload, or config text..."
-                                      required>{{ old('setting_value') }}</textarea>
+                                      placeholder="Value string, JSON payload, or config text...">{{ old('setting_value') }}</textarea>
                             @error('setting_value')
                                 <div class="cbh-form-error">{{ $message }}</div>
                             @enderror
+                        </div>
+
+                        <div class="col-12 col-md-4">
+                            <label for="setting_type" class="cbh-form-label">Value Type</label>
+                            <select id="setting_type" name="type" class="cbh-select">
+                                @foreach (['string' => 'String', 'json' => 'JSON', 'boolean' => 'Boolean', 'integer' => 'Integer', 'float' => 'Decimal', 'null' => 'Null'] as $tKey => $tLabel)
+                                    <option value="{{ $tKey }}" {{ old('type', 'string') === $tKey ? 'selected' : '' }}>{{ $tLabel }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="col-12 col-md-4">
+                            <label for="setting_group" class="cbh-form-label">Group</label>
+                            <input type="text"
+                                   id="setting_group"
+                                   name="group"
+                                   value="{{ old('group', 'general') }}"
+                                   class="cbh-input font-monospace"
+                                   placeholder="general">
+                        </div>
+
+                        <div class="col-12 col-md-4 d-flex align-items-end">
+                            <div class="form-check mb-2">
+                                <input type="hidden" name="is_public" value="0">
+                                <input class="form-check-input"
+                                       type="checkbox"
+                                       id="setting_is_public"
+                                       name="is_public"
+                                       value="1"
+                                       {{ old('is_public', '1') ? 'checked' : '' }}>
+                                <label class="form-check-label small fw-semibold" for="setting_is_public">
+                                    Expose via Public API
+                                </label>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -138,6 +171,8 @@
                 <tr>
                     <th style="min-width: 200px;">Key</th>
                     <th>Value</th>
+                    <th>Type / Group</th>
+                    <th>Visibility</th>
                     <th>Last Updated</th>
                     <th class="text-end">Actions</th>
                 </tr>
@@ -152,8 +187,19 @@
                         </td>
                         <td>
                             <div class="font-monospace text-dark text-break" style="font-size:0.82rem; max-width: 480px;">
-                                {{ $s->setting_value }}
+                                {{ $s->setting_value ?? 'null' }}
                             </div>
+                        </td>
+                        <td>
+                            <span class="cbh-badge cbh-badge-neutral">{{ $s->type ?? 'string' }}</span>
+                            <span class="cbh-badge cbh-badge-neutral">{{ $s->group ?? 'general' }}</span>
+                        </td>
+                        <td>
+                            @if ($s->is_public)
+                                <span class="cbh-badge cbh-badge-success">Public</span>
+                            @else
+                                <span class="cbh-badge cbh-badge-warning">Private</span>
+                            @endif
                         </td>
                         <td class="text-muted small" style="font-size:0.8rem;">
                             {{ $s->updated_at?->diffForHumans() ?? '—' }}
@@ -193,8 +239,27 @@
                                                     <input type="text" class="cbh-input font-monospace bg-light" value="{{ $s->setting_key }}" readonly disabled>
                                                 </div>
                                                 <div class="mb-3">
-                                                    <label for="val-{{ $s->id }}" class="cbh-form-label">Setting Value <span class="text-danger">*</span></label>
-                                                    <textarea id="val-{{ $s->id }}" name="setting_value" class="cbh-input font-monospace" rows="3" required>{{ old('setting_value', $s->setting_value) }}</textarea>
+                                                    <label for="val-{{ $s->id }}" class="cbh-form-label">Setting Value</label>
+                                                    <textarea id="val-{{ $s->id }}" name="setting_value" class="cbh-input font-monospace" rows="3">{{ old('setting_value', $s->setting_value) }}</textarea>
+                                                </div>
+                                                <div class="row g-2 mb-3">
+                                                    <div class="col-6">
+                                                        <label for="type-{{ $s->id }}" class="cbh-form-label">Type</label>
+                                                        <select id="type-{{ $s->id }}" name="type" class="cbh-select">
+                                                            @foreach (['string', 'json', 'boolean', 'integer', 'float', 'null'] as $tOpt)
+                                                                <option value="{{ $tOpt }}" {{ ($s->type ?? 'string') === $tOpt ? 'selected' : '' }}>{{ ucfirst($tOpt) }}</option>
+                                                            @endforeach
+                                                        </select>
+                                                    </div>
+                                                    <div class="col-6">
+                                                        <label for="group-{{ $s->id }}" class="cbh-form-label">Group</label>
+                                                        <input type="text" id="group-{{ $s->id }}" name="group" class="cbh-input font-monospace" value="{{ $s->group ?? 'general' }}">
+                                                    </div>
+                                                </div>
+                                                <div class="form-check">
+                                                    <input type="hidden" name="is_public" value="0">
+                                                    <input class="form-check-input" type="checkbox" id="pub-{{ $s->id }}" name="is_public" value="1" {{ $s->is_public ? 'checked' : '' }}>
+                                                    <label class="form-check-label small" for="pub-{{ $s->id }}">Expose via Public API</label>
                                                 </div>
                                             </div>
                                             <div class="modal-footer border-top">
@@ -241,7 +306,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="4">
+                        <td colspan="6">
                             <x-empty-state
                                 icon="bi-sliders"
                                 title="No custom settings stored"

@@ -82,6 +82,24 @@
                         </div>
 
                         <div class="col-12 col-md-6">
+                            <label for="template_id" class="cbh-form-label">Page Template Layout</label>
+                            <select id="template_id" name="template_id" class="cbh-select @error('template_id') is-invalid @enderror">
+                                <option value="" {{ (string) old('template_id', $page->template_id ?? '') === '' ? 'selected' : '' }}>
+                                    {{ $website->template ? 'Inherit Website Default (' . $website->template->template_name . ')' : 'No Explicit Template (Theme Layout Fallback)' }}
+                                </option>
+                                @foreach (($templates ?? collect()) as $tpl)
+                                    <option value="{{ $tpl->id }}" {{ (string) old('template_id', $page->template_id ?? '') === (string) $tpl->id ? 'selected' : '' }}>
+                                        {{ $tpl->template_name }} ({{ $tpl->category ?? 'layout' }})
+                                    </option>
+                                @endforeach
+                            </select>
+                            <div class="form-text" style="font-size:0.75rem;">Switching template preserves all existing page content and sections.</div>
+                            @error('template_id')
+                                <div class="cbh-form-error">{{ $message }}</div>
+                            @enderror
+                        </div>
+
+                        <div class="col-12 col-md-6">
                             <label for="status" class="cbh-form-label">Publishing Status</label>
                             <select id="status" name="status" class="cbh-select @error('status') is-invalid @enderror">
                                 <option value="1" {{ old('status', (string)$page->status) === '1' ? 'selected' : '' }}>Published (Active)</option>
@@ -136,6 +154,40 @@
                     </button>
                 </div>
             </form>
+        </div>
+
+        {{-- Connected Sections Overview & Quick Management --}}
+        <div class="cbh-card mt-4">
+            <div class="cbh-card-header">
+                <div>
+                    <h3 class="cbh-card-title">Page Sections ({{ $page->sections->count() }})</h3>
+                    <p class="cbh-card-subtitle">Manage structured repeaters, visibility, and ordering for this page</p>
+                </div>
+                <a href="{{ route('websites.pages.show', [$website, $page]) }}" class="cbh-btn cbh-btn-primary cbh-btn-sm">
+                    <i class="bi bi-layers"></i>
+                    Open Section Studio
+                </a>
+            </div>
+            @if ($page->sections->isNotEmpty())
+                <div class="list-group list-group-flush">
+                    @foreach ($page->sections as $sec)
+                        <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">
+                            <div>
+                                <strong style="font-size:0.88rem;">{{ $sec->section_name }}</strong>
+                                <span class="cbh-badge cbh-badge-neutral text-capitalize ms-1">{{ $sec->section_type }}</span>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="badge {{ $sec->status === 1 ? 'bg-success-subtle text-success' : 'bg-light text-muted' }}">
+                                    {{ $sec->status === 1 ? 'Active' : 'Hidden' }}
+                                </span>
+                                <span class="font-monospace text-muted" style="font-size:0.75rem;">#{{ $sec->sort_order }}</span>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            @else
+                <div class="p-3 text-muted" style="font-size:0.85rem;">No sections added yet. Use Section Studio to add from any of the 13 section types.</div>
+            @endif
         </div>
     </div>
 </div>

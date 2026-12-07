@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Middleware\AuthenticateWebsiteSyncToken;
+use App\Http\Middleware\EnsureCentralDomain;
 use App\Http\Middleware\TenantConnection;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -16,7 +18,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
+            'central' => EnsureCentralDomain::class,
             'tenant' => TenantConnection::class,
+            'website.sync.auth' => AuthenticateWebsiteSyncToken::class,
         ]);
         $middleware->redirectGuestsTo('/login');
         $middleware->redirectUsersTo('/dashboard');

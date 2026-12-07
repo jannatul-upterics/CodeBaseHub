@@ -82,7 +82,7 @@
                             <div class="d-flex align-items-center gap-2">
                                 <i class="bi bi-file-earmark-text text-primary" style="font-size: 1.1rem;"></i>
                                 <div>
-                                    <a href="{{ route('pages.preview', $page->slug) }}" class="fw-bold text-dark text-decoration-none">
+                                    <a href="{{ $page->website_id ? route('pages.preview', ['slug' => $page->id, 'website_id' => $page->website_id]) : route('pages.preview', $page->slug) }}" class="fw-bold text-dark text-decoration-none">
                                         {{ $page->title }}
                                     </a>
                                     @if ($page->is_homepage)
@@ -125,7 +125,7 @@
                             @endif
                         </td>
                         <td style="text-align: right;">
-                            <a href="{{ route('pages.preview', $page->slug) }}" class="cbh-btn cbh-btn-secondary cbh-btn-sm" title="Preview Central Definition">
+                            <a href="{{ $page->website_id ? route('pages.preview', ['slug' => $page->id, 'website_id' => $page->website_id]) : route('pages.preview', $page->slug) }}" class="cbh-btn cbh-btn-secondary cbh-btn-sm" title="Preview Website Page">
                                 <i class="bi bi-eye"></i>
                             </a>
                         </td>

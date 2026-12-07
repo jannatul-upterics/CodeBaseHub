@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\SyncConflictException;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\SyncPageRequest;
 use App\Models\Page;
 use App\Models\Website;
 use App\Services\DomainResolutionService;
@@ -160,6 +162,7 @@ class PageApiController extends Controller
 
         return [
             'id' => $page->id,
+            'template_id' => $page->template_id,
             'title' => $page->title,
             'slug' => $page->slug,
             'page_type' => $page->page_type,
@@ -176,13 +179,24 @@ class PageApiController extends Controller
     }
 
     /**
-     * Receive bi-directional page sync updates from a tenant application.
+     * Receive authenticated bi-directional page sync updates from a tenant application.
      */
-    public function syncFromTenant(Website $website, Request $request, PageSyncService $syncService): JsonResponse
+    public function syncFromTenant(Website $website, SyncPageRequest $request, PageSyncService $syncService): JsonResponse
     {
-        $action = (string) $request->input('action', 'save');
-        $pageData = (array) $request->input('page', []);
-        $synced = $syncService->syncFromTenant($website, $pageData, $action);
+        $validated = $request->validated();
+        $action = (string) ($validated['action'] ?? 'save');
+        $pageData = (array) ($validated['page'] ?? []);
+        $force = (bool) ($validated['force'] ?? false);
+
+        try {
+            $synced = $syncService->syncFromTenant($website, $pageData, $action, $force);
+        } catch (SyncConflictException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+                'conflict' => $e->context,
+            ], 409);
+        }
 
         return response()->json([
             'success' => true,

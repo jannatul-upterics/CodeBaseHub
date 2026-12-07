@@ -57,7 +57,10 @@ class WebsiteSettingController extends Controller
 
         $website->settings()->create([
             'setting_key' => $validated['setting_key'],
-            'setting_value' => $validated['setting_value'],
+            'setting_value' => $validated['setting_value'] ?? null,
+            'type' => $validated['type'] ?? 'string',
+            'group' => $validated['group'] ?? 'general',
+            'is_public' => $request->boolean('is_public', true),
         ]);
 
         return redirect()
@@ -75,11 +78,17 @@ class WebsiteSettingController extends Controller
         }
 
         $validated = $request->validate([
-            'setting_value' => ['required', 'string'],
+            'setting_value' => ['nullable', 'string'],
+            'type' => ['sometimes', 'string', 'in:string,json,boolean,integer,float,null'],
+            'group' => ['sometimes', 'string', 'max:64'],
+            'is_public' => ['sometimes', 'boolean'],
         ]);
 
         $setting->update([
-            'setting_value' => $validated['setting_value'],
+            'setting_value' => $validated['setting_value'] ?? null,
+            'type' => $validated['type'] ?? ($setting->type ?? 'string'),
+            'group' => $validated['group'] ?? ($setting->group ?? 'general'),
+            'is_public' => $request->has('is_public') ? $request->boolean('is_public') : (bool) $setting->is_public,
         ]);
 
         return redirect()

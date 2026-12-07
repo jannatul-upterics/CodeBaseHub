@@ -12,6 +12,10 @@ class PageSection extends Model
     /** @use HasFactory<PageSectionFactory> */
     use HasFactory;
 
+    public const STATUS_ENABLED = 1;
+
+    public const STATUS_HIDDEN = 0;
+
     /**
      * The table associated with the model.
      *

@@ -3,15 +3,17 @@
 namespace App\Observers;
 
 use App\Models\Page;
+use App\Services\PageResolutionService;
 use App\Services\PageSyncService;
-use Illuminate\Cache\TaggableStore;
-use Illuminate\Support\Facades\Cache;
+use App\Services\PublicSitePayloadService;
 use Illuminate\Support\Facades\Log;
 
 class PageObserver
 {
     public function created(Page $page): void
     {
+        $this->invalidatePageCache($page);
+
         if (PageSyncService::isSyncing()) {
             return;
         }
@@ -21,6 +23,8 @@ class PageObserver
 
     public function updated(Page $page): void
     {
+        $this->invalidatePageCache($page);
+
         if (PageSyncService::isSyncing()) {
             return;
         }
@@ -92,12 +96,8 @@ class PageObserver
      */
     protected function invalidatePageCache(Page $page): void
     {
-        $websiteId = $page->website_id;
-        if (Cache::getStore() instanceof TaggableStore) {
-            Cache::tags(['pages', "website_{$websiteId}"])->flush();
-        } else {
-            Cache::forget("navigation_json_{$websiteId}");
-            Cache::forget("sitemap_{$websiteId}");
-        }
+        $websiteId = $page->website_id ? (int) $page->website_id : null;
+        app(PageResolutionService::class)->invalidateWebsitePageCache($websiteId);
+        app(PublicSitePayloadService::class)->invalidateWebsiteCache($websiteId);
     }
 }

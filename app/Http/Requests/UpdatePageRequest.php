@@ -4,10 +4,12 @@ namespace App\Http\Requests;
 
 use App\Models\Page;
 use App\Models\Website;
+use App\Services\TemplateBlueprintService;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class UpdatePageRequest extends FormRequest
 {
@@ -59,6 +61,7 @@ class UpdatePageRequest extends FormRequest
                     ->ignore($pageId),
             ],
             'page_type' => ['required', 'string', 'max:50'],
+            'template_id' => ['nullable', 'integer', 'exists:templates,id'],
             'content' => ['nullable', 'string'],
             'meta_title' => ['nullable', 'string', 'max:255'],
             'meta_description' => ['nullable', 'string'],
@@ -81,5 +84,30 @@ class UpdatePageRequest extends FormRequest
             'slug.unique' => 'A page with this URL slug already exists in this website.',
             'page_type.required' => 'The page type is required.',
         ];
+    }
+
+    /**
+     * Validate that any selected template belongs to the active/permitted set for this website and page.
+     */
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            $websiteRoute = $this->route('website');
+            $website = $websiteRoute instanceof Website
+                ? $websiteRoute
+                : Website::find((int) $websiteRoute);
+
+            $pageRoute = $this->route('page');
+            $page = $pageRoute instanceof Page
+                ? $pageRoute
+                : Page::find((int) $pageRoute);
+
+            app(TemplateBlueprintService::class)->attachPermittedTemplateValidationError(
+                $validator,
+                $this->input('template_id'),
+                $website,
+                $page
+            );
+        });
     }
 }

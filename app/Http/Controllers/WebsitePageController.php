@@ -5,8 +5,12 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StorePageRequest;
 use App\Http\Requests\UpdatePageRequest;
 use App\Models\Page;
+use App\Models\Template;
 use App\Models\Website;
+use App\Services\PageResolutionService;
 use App\Services\PageSyncService;
+use App\Services\SectionRegistry;
+use App\Services\TemplateBlueprintService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -97,8 +101,10 @@ class WebsitePageController extends Controller
     public function create(Website $website): View
     {
         $hasHomepage = $website->pages()->where('is_homepage', true)->exists();
+        $templates = app(TemplateBlueprintService::class)->permittedTemplatesFor($website);
+        $defaultTemplateId = $website->template_id;
 
-        return view('websites.pages.create', compact('website', 'hasHomepage'));
+        return view('websites.pages.create', compact('website', 'hasHomepage', 'templates', 'defaultTemplateId'));
     }
 
     /**
@@ -108,8 +114,10 @@ class WebsitePageController extends Controller
     {
         $data = $request->validated();
         $isHomepage = (bool) ($request->boolean('is_homepage'));
+        $templateId = ! empty($data['template_id']) ? (int) $data['template_id'] : $website->template_id;
+        $initializeFromTemplate = $request->boolean('initialize_from_template');
 
-        DB::transaction(function () use ($website, $data, $isHomepage, &$page): void {
+        DB::transaction(function () use ($website, $data, $isHomepage, $templateId, $initializeFromTemplate, &$page): void {
             if ($isHomepage) {
                 // Unmark existing homepage for this website
                 Page::where('website_id', $website->id)
@@ -118,6 +126,7 @@ class WebsitePageController extends Controller
             }
 
             $page = $website->pages()->create([
+                'template_id' => $templateId,
                 'title' => $data['title'],
                 'slug' => $data['slug'],
                 'page_type' => $data['page_type'],
@@ -127,6 +136,11 @@ class WebsitePageController extends Controller
                 'meta_title' => $data['meta_title'] ?? null,
                 'meta_description' => $data['meta_description'] ?? null,
             ]);
+
+            if ($initializeFromTemplate && $templateId) {
+                $template = Template::find($templateId);
+                app(TemplateBlueprintService::class)->initializeSectionsForPage($page, $template);
+            }
 
             if (! empty($data['meta_title']) || ! empty($data['meta_description'])) {
                 $page->metadata()->create([
@@ -152,10 +166,11 @@ class WebsitePageController extends Controller
             abort(404);
         }
 
-        $page->load(['sections', 'metadata']);
+        $page->load(['sections', 'metadata', 'template']);
         $metadata = $page->metadata()->first();
+        $sectionCatalog = app(SectionRegistry::class)->catalogForPage($page);
 
-        return view('websites.pages.show', compact('website', 'page', 'metadata'));
+        return view('websites.pages.show', compact('website', 'page', 'metadata', 'sectionCatalog'));
     }
 
     /**
@@ -168,8 +183,19 @@ class WebsitePageController extends Controller
         }
 
         $currentHomepage = $website->pages()->where('is_homepage', true)->first();
+        $templates = app(TemplateBlueprintService::class)->permittedTemplatesFor($website, $page);
 
-        return view('websites.pages.edit', compact('website', 'page', 'currentHomepage'));
+        return view('websites.pages.edit', compact('website', 'page', 'currentHomepage', 'templates'));
+    }
+
+    /**
+     * Render a website-scoped preview of a published page using its effective template and website theme.
+     */
+    public function preview(Website $website, Page $page): View
+    {
+        $resolved = app(PageResolutionService::class)->resolveForWebsitePreview($website, $page);
+
+        return view('tenant.page', $resolved);
     }
 
     /**
@@ -183,8 +209,11 @@ class WebsitePageController extends Controller
 
         $data = $request->validated();
         $isHomepage = (bool) ($request->boolean('is_homepage'));
+        $templateId = $request->has('template_id')
+            ? (! empty($data['template_id']) ? (int) $data['template_id'] : null)
+            : $page->template_id;
 
-        DB::transaction(function () use ($website, $page, $data, $isHomepage): void {
+        DB::transaction(function () use ($website, $page, $data, $isHomepage, $templateId): void {
             if ($isHomepage && ! $page->is_homepage) {
                 // Unmark any previous homepage
                 Page::where('website_id', $website->id)
@@ -194,6 +223,7 @@ class WebsitePageController extends Controller
             }
 
             $page->update([
+                'template_id' => $templateId,
                 'title' => $data['title'],
                 'slug' => $data['slug'],
                 'page_type' => $data['page_type'],

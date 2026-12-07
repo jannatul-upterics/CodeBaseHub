@@ -161,6 +161,14 @@
                         </td>
                         <td class="text-end">
                             <div class="d-inline-flex gap-1">
+                                @if ($p->status === 1)
+                                    <a href="{{ route('websites.pages.preview', [$website, $p]) }}"
+                                       target="_blank"
+                                       class="cbh-btn cbh-btn-secondary cbh-btn-sm"
+                                       title="Preview Page">
+                                        <i class="bi bi-eye"></i>
+                                    </a>
+                                @endif
                                 <a href="{{ route('websites.pages.show', [$website, $p]) }}"
                                    class="cbh-btn cbh-btn-secondary cbh-btn-sm"
                                    title="Manage Page Sections">

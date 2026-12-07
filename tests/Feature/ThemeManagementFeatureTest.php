@@ -373,9 +373,9 @@ class ThemeManagementFeatureTest extends TestCase
         $firstRender->assertSee('Dark Architecture');
 
         // Switch active theme to Elegant and verify cache invalidation updates live output
-        $this->actingAs($this->user)->post(route('websites.theme.set_active', $website), [
+        $this->actingAs($this->user)->post('http://localhost'.route('websites.theme.set_active', $website, false), [
             'theme_id' => $elegant->id,
-        ])->assertRedirect(route('websites.theme.index', $website));
+        ])->assertRedirect('http://localhost'.route('websites.theme.index', $website, false));
 
         $secondRender = $this->get('http://obsidian-switch.test/site-page/home');
         $secondRender->assertStatus(200);

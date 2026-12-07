@@ -100,18 +100,29 @@ class TenantConnection
     /**
      * Handle an incoming request.
      */
-    public function handle(Request $request, Closure $next): Response
+    /**
+     * Resolve the domain/website, bootstrap the tenant DB, and ensure revert on exit.
+     */
+    public function handle(Request $request, Closure $next, ?string $mode = null): Response
     {
-        $rawHost = (string) ($request->header('X-Tenant-Domain')
-            ?: $request->header('X-Domain')
-            ?: $request->header('Host')
-            ?: $request->getHost());
+        $strictMode = $mode === 'strict';
+        $rawHost = $strictMode
+            ? (string) ($request->header('Host') ?: $request->getHost())
+            : (string) ($request->header('X-Tenant-Domain')
+                ?: $request->header('X-Domain')
+                ?: $request->header('Host')
+                ?: $request->getHost());
 
         $resolution = app(DomainResolutionService::class);
         $host = $resolution->normalizeHost($rawHost);
+
+        if ($strictMode && $resolution->isCentralHost($host)) {
+            return $this->errorResponse($request, $strictMode, 'Domain not found', 404, 'Website Not Found', 'The requested website could not be found.');
+        }
+
         $website = $resolution->resolveActiveWebsite($host);
 
-        if (! $website && $request->route('website')) {
+        if (! $strictMode && ! $website && $request->route('website')) {
             $hasExplicitDomainHeader = $request->hasHeader('X-Tenant-Domain') || $request->hasHeader('X-Domain');
             $domainExistsInDb = $host !== '' && Domain::where('domain', $host)->exists();
 
@@ -125,11 +136,18 @@ class TenantConnection
         }
 
         if (! $website) {
-            return response()->json(['error' => 'Domain not found'], 404);
+            return $this->errorResponse($request, $strictMode, 'Domain not found', 404, 'Website Not Found', 'The requested website could not be found or is inactive.');
         }
 
         if (! $website->databaseConnection()->exists()) {
-            return response()->json(['error' => 'Tenant DB not configured'], 500);
+            return $this->errorResponse(
+                $request,
+                $strictMode,
+                'Tenant DB not configured',
+                $strictMode && ! $request->expectsJson() ? 503 : 500,
+                'Website Temporarily Unavailable',
+                'This website is currently unavailable. Please try again later.'
+            );
         }
 
         $bootstrapper = app(WebsiteDatabaseTenancyBootstrapper::class);
@@ -142,15 +160,45 @@ class TenantConnection
                 'error' => $e->getMessage(),
             ]);
 
-            return response()->json(['error' => 'Tenant database connection failed'], 503);
+            return $this->errorResponse(
+                $request,
+                $strictMode,
+                'Tenant database connection failed',
+                503,
+                'Website Temporarily Unavailable',
+                'This website is temporarily unable to respond. Please try again shortly.'
+            );
         }
 
         $request->attributes->set('website', $website);
+        $request->attributes->set('tenant_route_mode', $strictMode ? 'domain' : 'site_page');
 
         try {
             return $next($request);
         } finally {
             $bootstrapper->revert();
         }
+    }
+
+    /**
+     * Render a safe error response matching either JSON API callers or public HTML visitors.
+     */
+    protected function errorResponse(
+        Request $request,
+        bool $strictMode,
+        string $jsonError,
+        int $status,
+        string $htmlTitle,
+        string $htmlMessage,
+    ): Response {
+        if ($request->expectsJson() || ! $strictMode) {
+            return response()->json(['error' => $jsonError], $status);
+        }
+
+        return response()->view('errors.public-site', [
+            'status' => $status,
+            'title' => $htmlTitle,
+            'message' => $htmlMessage,
+        ], $status);
     }
 }

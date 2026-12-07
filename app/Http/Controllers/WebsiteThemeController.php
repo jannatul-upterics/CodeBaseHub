@@ -2,43 +2,49 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\UpdateWebsiteThemeSettingsRequest;
 use App\Models\Theme;
 use App\Models\Website;
 use App\Models\WebsiteThemeSetting;
 use App\Services\StyleResolverService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 
 class WebsiteThemeController extends Controller
 {
+    public function __construct(
+        protected StyleResolverService $styleResolver
+    ) {}
+
     /**
-     * Display the theme configuration workspace for the website.
+     * Display the theme & customization workspace for the website.
      */
     public function index(Website $website): View
     {
+        Gate::authorize('view', $website);
+
         $allThemes = Theme::where('status', 1)->orderBy('theme_name')->get();
 
-        // Get currently active theme setting
         $activeThemeSetting = $website->themeSettings()
             ->where('setting_key', 'active_theme')
             ->first();
 
         $activeTheme = $activeThemeSetting?->theme ?? $allThemes->first();
 
-        // Load all custom theme settings for this website
         $themeSettings = $website->themeSettings()
             ->with('theme')
             ->get();
 
-        // Load website media assets (images) for logo picker
         $mediaAssets = $website->media()
             ->where('file_type', 'image')
             ->latest('id')
             ->get();
 
         $defaultAppearance = $this->defaultAppearanceFor($website, $activeTheme);
+        $resolvedTheme = $this->styleResolver->resolveForWebsite($website);
+        $supportedFonts = $this->styleResolver->supportedFonts();
 
         return view('websites.theme.index', compact(
             'website',
@@ -46,7 +52,9 @@ class WebsiteThemeController extends Controller
             'activeTheme',
             'themeSettings',
             'mediaAssets',
-            'defaultAppearance'
+            'defaultAppearance',
+            'resolvedTheme',
+            'supportedFonts'
         ));
     }
 
@@ -55,6 +63,8 @@ class WebsiteThemeController extends Controller
      */
     public function setActiveTheme(Website $website, Request $request): RedirectResponse
     {
+        Gate::authorize('update', $website);
+
         $validated = $request->validate([
             'theme_id' => ['required', 'integer', 'exists:themes,id'],
         ]);
@@ -72,70 +82,82 @@ class WebsiteThemeController extends Controller
             ]
         );
 
+        $this->styleResolver->clearWebsiteCache($website->id);
+
         return redirect()
             ->route('websites.theme.index', $website)
             ->with('success', "Active theme switched to '{$theme->theme_name}'.");
     }
 
     /**
-     * Update theme-specific configuration parameters.
+     * Update website customization parameters across colors, typography, branding, buttons, layout, navbar, background, and CSS.
      */
-    public function updateSettings(Website $website, Request $request): RedirectResponse
+    public function updateSettings(Website $website, UpdateWebsiteThemeSettingsRequest $request): RedirectResponse
     {
-        $validated = $request->validate([
-            'theme_id' => ['required', 'integer', 'exists:themes,id'],
-            'primary_color' => ['nullable', 'string', 'regex:/^#([a-fA-F0-9]{3}){1,2}$/'],
-            'accent_color' => ['nullable', 'string', 'regex:/^#([a-fA-F0-9]{3}){1,2}$/'],
-            'background_color' => ['nullable', 'string', 'regex:/^#([a-fA-F0-9]{3}){1,2}$/'],
-            'text_color' => ['nullable', 'string', 'regex:/^#([a-fA-F0-9]{3}){1,2}$/'],
-            'font_family' => ['nullable', 'string', 'max:100'],
-            'logo' => ['nullable', 'string', 'max:255'],
-            'logo_file' => ['nullable', 'image', 'mimes:jpeg,png,jpg,gif,svg,webp', 'max:5120'],
-            'button_style' => ['nullable', 'string', 'in:pill,rounded,square'],
-            'layout_mode' => ['nullable', 'string', 'in:boxed,fluid,narrow'],
-            'navbar_style' => ['nullable', 'string', 'in:standard,sticky,transparent'],
-            'custom_css' => ['nullable', 'string', 'max:5000'],
-        ]);
-
+        $validated = $request->validated();
         $themeId = (int) $validated['theme_id'];
 
-        // Handle logo file upload if provided
-        if ($request->hasFile('logo_file')) {
-            $file = $request->file('logo_file');
-            $originalName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
-            $extension = $file->guessExtension() ?? $file->getClientOriginalExtension();
-            $sanitizedName = Str::slug($originalName).'.'.$extension;
-            $storedPath = $file->store("websites/{$website->id}/media", 'public');
-
-            $website->media()->create([
-                'file_name' => $sanitizedName,
-                'file_path' => $storedPath,
-                'file_type' => 'image',
-                'mime_type' => $file->getMimeType(),
-                'file_size' => $file->getSize(),
+        $uploadSpecs = [
+            'logo' => [
+                'file_field' => 'logo_file',
+                'remove_field' => 'remove_logo',
                 'alt_text' => 'Website Theme Logo',
-                'status' => 1,
-            ]);
-
-            $validated['logo'] = 'storage/'.$storedPath;
-        }
-
-        $configurableKeys = [
-            'primary_color',
-            'accent_color',
-            'background_color',
-            'text_color',
-            'font_family',
-            'logo',
-            'button_style',
-            'layout_mode',
-            'navbar_style',
-            'custom_css',
+            ],
+            'favicon' => [
+                'file_field' => 'favicon_file',
+                'remove_field' => 'remove_favicon',
+                'alt_text' => 'Website Favicon',
+            ],
+            'background_image' => [
+                'file_field' => 'background_image_file',
+                'remove_field' => 'remove_background_image',
+                'alt_text' => 'Website Background Image',
+            ],
         ];
 
-        foreach ($configurableKeys as $key) {
-            if (array_key_exists($key, $validated) || $request->has($key)) {
-                $value = $validated[$key] ?? $request->input($key);
+        $replacedOldAssets = [];
+
+        foreach ($uploadSpecs as $settingKey => $spec) {
+            $existingSetting = WebsiteThemeSetting::query()
+                ->where('website_id', $website->id)
+                ->where('theme_id', $themeId)
+                ->where('setting_key', $settingKey)
+                ->first();
+            $existingValue = $existingSetting?->setting_value;
+
+            if ($request->hasFile($spec['file_field'])) {
+                $newStoredPath = $this->styleResolver->storeUploadedAsset(
+                    $website,
+                    $request->file($spec['file_field']),
+                    $spec['alt_text']
+                );
+                $validated[$settingKey] = $newStoredPath;
+
+                if ($existingValue && $existingValue !== $newStoredPath) {
+                    $replacedOldAssets[] = ['value' => $existingValue, 'setting_id' => $existingSetting?->id];
+                }
+            } elseif ($request->boolean($spec['remove_field'])) {
+                $validated[$settingKey] = '';
+                if ($existingValue) {
+                    $replacedOldAssets[] = ['value' => $existingValue, 'setting_id' => $existingSetting?->id];
+                }
+            } elseif (array_key_exists($settingKey, $validated) && $validated[$settingKey] === null) {
+                // Preserve existing stored asset when no replacement was uploaded and path input was empty
+                unset($validated[$settingKey]);
+            }
+        }
+
+        // Keep font_family and body_font synchronized when one is supplied
+        if (! empty($validated['body_font']) && ! array_key_exists('font_family', $validated)) {
+            $validated['font_family'] = $validated['body_font'];
+        } elseif (! empty($validated['font_family']) && ! array_key_exists('body_font', $validated)) {
+            $validated['body_font'] = $validated['font_family'];
+        }
+
+        // Persist only keys explicitly submitted in this request so unrelated categories are preserved
+        foreach (StyleResolverService::WEBSITE_SETTING_KEYS as $key) {
+            if (array_key_exists($key, $validated)) {
+                $value = $validated[$key];
                 WebsiteThemeSetting::updateOrCreate(
                     [
                         'website_id' => $website->id,
@@ -149,6 +171,13 @@ class WebsiteThemeController extends Controller
             }
         }
 
+        // Clean up replaced or removed files only after database settings point to the new values
+        foreach ($replacedOldAssets as $oldAsset) {
+            $this->styleResolver->deleteStoredAssetIfUnused($oldAsset['value'], $oldAsset['setting_id']);
+        }
+
+        $this->styleResolver->clearWebsiteCache($website->id);
+
         return redirect()
             ->route('websites.theme.index', $website)
             ->with('success', 'Theme configuration updated successfully.');
@@ -159,8 +188,17 @@ class WebsiteThemeController extends Controller
      */
     public function resetSettings(Website $website, Request $request): RedirectResponse
     {
+        Gate::authorize('update', $website);
+
         $themeId = (int) ($request->input('theme_id') ?? $website->activeTheme()?->id ?? 1);
         $theme = Theme::find($themeId) ?? $website->activeTheme() ?? Theme::first();
+        $resolvedThemeId = $theme ? $theme->id : $themeId;
+
+        $assetValuesBeforeReset = WebsiteThemeSetting::query()
+            ->where('website_id', $website->id)
+            ->where('theme_id', $resolvedThemeId)
+            ->whereIn('setting_key', ['logo', 'favicon', 'background_image'])
+            ->get(['id', 'setting_value']);
 
         $defaultValues = $this->defaultAppearanceFor($website, $theme);
 
@@ -168,7 +206,7 @@ class WebsiteThemeController extends Controller
             WebsiteThemeSetting::updateOrCreate(
                 [
                     'website_id' => $website->id,
-                    'theme_id' => $theme ? $theme->id : $themeId,
+                    'theme_id' => $resolvedThemeId,
                     'setting_key' => $key,
                 ],
                 [
@@ -176,6 +214,12 @@ class WebsiteThemeController extends Controller
                 ]
             );
         }
+
+        foreach ($assetValuesBeforeReset as $oldSetting) {
+            $this->styleResolver->deleteStoredAssetIfUnused($oldSetting->setting_value, $oldSetting->id);
+        }
+
+        $this->styleResolver->clearWebsiteCache($website->id);
 
         return redirect()
             ->route('websites.theme.index', $website)
@@ -189,6 +233,6 @@ class WebsiteThemeController extends Controller
      */
     protected function defaultAppearanceFor(Website $website, ?Theme $theme = null): array
     {
-        return app(StyleResolverService::class)->toLegacyDefaults($theme);
+        return $this->styleResolver->toLegacyDefaults($theme);
     }
 }

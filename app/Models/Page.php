@@ -15,6 +15,10 @@ class Page extends Model
     /** @use HasFactory<PageFactory> */
     use HasFactory, SoftDeletes;
 
+    public const STATUS_PUBLISHED = 1;
+
+    public const STATUS_DRAFT = 0;
+
     /**
      * The table associated with the model.
      *

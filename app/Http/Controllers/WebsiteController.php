@@ -6,6 +6,7 @@ use App\Http\Requests\RetryWebsiteProvisioningRequest;
 use App\Http\Requests\StoreWebsiteRequest;
 use App\Http\Requests\UpdateWebsiteRequest;
 use App\Http\Requests\UpdateWebsiteStatusRequest;
+use App\Jobs\PublishWebsiteJob;
 use App\Models\Customer;
 use App\Models\Domain;
 use App\Models\Page;
@@ -14,6 +15,8 @@ use App\Models\Theme;
 use App\Models\Website;
 use App\Models\WebsiteThemeSetting;
 use App\Services\DatabaseDriverManager;
+use App\Services\SyncTokenService;
+use App\Services\TenantSyncOrchestrator;
 use App\Services\WebsiteProvisioningService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -234,6 +237,7 @@ class WebsiteController extends Controller
 
                     foreach ($templatePages as $tplPage) {
                         $newPage = $website->pages()->create([
+                            'template_id' => $tplPage->template_id ?? $website->template_id,
                             'title' => $tplPage->title,
                             'slug' => $tplPage->slug,
                             'page_type' => $tplPage->page_type,
@@ -633,5 +637,74 @@ class WebsiteController extends Controller
                 ->withInput($request->except(['db_password']))
                 ->with('error', 'Tenant database provisioning failed: '.$e->getMessage());
         }
+    }
+
+    /**
+     * One-click Publish / Sync All workflow synchronizing website data into its tenant database.
+     */
+    public function publishAndSync(
+        Request $request,
+        Website $website,
+        TenantSyncOrchestrator $orchestrator
+    ): RedirectResponse {
+        Gate::authorize('update', $website);
+
+        if ($request->boolean('async')) {
+            $website->forceFill(['sync_status' => 'pending'])->save();
+            PublishWebsiteJob::dispatch($website);
+
+            return redirect()
+                ->route('websites.show', $website)
+                ->with('info', "Publish & Sync queued for '{$website->website_name}'.");
+        }
+
+        $result = $orchestrator->publishAll($website);
+
+        if ($result['locked'] ?? false) {
+            return redirect()
+                ->route('websites.show', $website)
+                ->with('warning', $result['message']);
+        }
+
+        if ($result['success']) {
+            return redirect()
+                ->route('websites.show', $website)
+                ->with('success', $result['message'])
+                ->with('sync_modules', $result['modules']);
+        }
+
+        return redirect()
+            ->route('websites.show', $website)
+            ->with('error', $result['message'])
+            ->with('sync_modules', $result['modules']);
+    }
+
+    /**
+     * Generate or rotate the Bearer authentication token for tenant-to-central sync requests.
+     */
+    public function rotateSyncToken(Website $website, SyncTokenService $tokenService): RedirectResponse
+    {
+        Gate::authorize('update', $website);
+
+        $plainToken = $tokenService->generate($website);
+
+        return redirect()
+            ->route('websites.show', $website)
+            ->with('success', 'Sync API token generated. Copy it now—it will not be shown again.')
+            ->with('generated_sync_token', $plainToken);
+    }
+
+    /**
+     * Revoke the active Bearer authentication token for a website.
+     */
+    public function revokeSyncToken(Website $website, SyncTokenService $tokenService): RedirectResponse
+    {
+        Gate::authorize('update', $website);
+
+        $tokenService->revoke($website);
+
+        return redirect()
+            ->route('websites.show', $website)
+            ->with('success', 'Sync API token revoked.');
     }
 }

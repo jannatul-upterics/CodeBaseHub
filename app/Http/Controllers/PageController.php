@@ -2,16 +2,18 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Middleware\TenantConnection;
 use App\Models\Page;
 use App\Models\Website;
+use App\Services\PageResolutionService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 use Illuminate\View\View;
-use Throwable;
 
 class PageController extends Controller
 {
+    public function __construct(
+        protected PageResolutionService $pageResolution
+    ) {}
+
     /**
      * Display a listing of pages across websites.
      */
@@ -20,7 +22,7 @@ class PageController extends Controller
         $search = trim((string) $request->query('search', ''));
         $websiteId = $request->query('website_id', '');
 
-        $query = Page::query()->with('website')->withCount('sections');
+        $query = Page::query()->with(['website', 'template'])->withCount('sections');
 
         if ($search !== '') {
             $query->where(function ($builder) use ($search): void {
@@ -43,31 +45,12 @@ class PageController extends Controller
     }
 
     /**
-     * Display a published page fetched from the central CodeBaseHub database.
+     * Preview a published central page scoped by website context and authorization.
      */
-    public function preview(string $slug): View
+    public function preview(Request $request, string $slug): View
     {
-        try {
-            $connection = TenantConnection::getCentralConnection();
-            $page = Page::on($connection)
-                ->where('slug', $slug)
-                ->where('status', 1)
-                ->with(['sections', 'metadata', 'website', 'template'])
-                ->first();
-        } catch (Throwable $e) {
-            Log::error('Failed to fetch central page', ['slug' => $slug, 'error' => $e->getMessage()]);
-            abort(404, 'Page not found');
-        }
+        $resolved = $this->pageResolution->resolveForAdminPreview($request, $slug);
 
-        if (! $page) {
-            abort(404, 'Page not found');
-        }
-
-        return view('tenant.page', [
-            'page' => $page,
-            'sections' => $page->sections,
-            'metadata' => $page->metadata->first(),
-            'website' => $page->website,
-        ]);
+        return view('tenant.page', $resolved);
     }
 }

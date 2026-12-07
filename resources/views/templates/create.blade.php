@@ -17,14 +17,14 @@
 </div>
 
 <div class="row">
-    <div class="col-12 col-md-8 col-lg-6">
+    <div class="col-12 col-lg-8">
         <div class="cbh-card">
             <div class="cbh-card-header">
                 <h3 class="cbh-card-title">Template Specifications</h3>
             </div>
 
             <div class="cbh-card-body">
-                <form method="POST" action="{{ route('templates.store') }}">
+                <form method="POST" action="{{ route('templates.store') }}" enctype="multipart/form-data">
                     @csrf
 
                     {{-- Template Name --}}
@@ -87,20 +87,7 @@
                         </div>
                     </div>
 
-                    {{-- Preview Image URL --}}
-                    <div class="mb-3">
-                        <label for="preview_image" class="cbh-label">Preview Image URL</label>
-                        <input type="text"
-                               id="preview_image"
-                               name="preview_image"
-                               value="{{ old('preview_image') }}"
-                               class="cbh-input @error('preview_image') is-invalid @enderror"
-                               placeholder="e.g. https://images.unsplash.com/... or /images/templates/saas.png">
-                        <div class="cbh-form-hint">Thumbnail screenshot or wireframe preview URL.</div>
-                        @error('preview_image')
-                            <div class="cbh-form-error">{{ $message }}</div>
-                        @enderror
-                    </div>
+                    @include('templates.partials.form-fields')
 
                     {{-- Description --}}
                     <div class="mb-4">

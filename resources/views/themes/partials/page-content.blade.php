@@ -1,12 +1,16 @@
 @php
+    $sectionRegistry = app(\App\Services\SectionRegistry::class);
     $componentPrefix = $resolvedTheme['component_prefix'] ?? 'themes.modern.components';
-    $hasHeroSection = collect($normalizedSections)->contains(fn (array $s): bool => $s['type'] === 'hero');
+    $hasHeroSection = collect($normalizedSections)->contains(fn (array $s): bool => ($s['canonical_type'] ?? $s['type']) === 'hero');
 @endphp
 
 @if (! $hasHeroSection)
-    @include($componentPrefix.'.hero', [
+    @include('components.sections.hero', [
+        'resolvedTheme' => $resolvedTheme,
+        'website' => $website ?? null,
         'section' => [
             'type' => 'hero',
+            'canonical_type' => 'hero',
             'name' => $page->page_type ?? 'Page',
             'eyebrow' => ucfirst((string) ($page->page_type ?? 'Standard')).' Page',
             'heading' => $page->title ?? 'Untitled Page',
@@ -16,29 +20,35 @@
             'button_url' => '#',
             'secondary_button_text' => null,
             'secondary_button_url' => '#',
+            'alignment' => 'left',
+            'background_image' => null,
         ],
     ])
 @elseif (! empty($page->content))
-    @include($componentPrefix.'.section', [
+    @include('components.sections.text', [
+        'resolvedTheme' => $resolvedTheme,
+        'website' => $website ?? null,
         'section' => [
-            'type' => 'content',
+            'type' => 'text',
+            'canonical_type' => 'text',
             'name' => $page->title ?? 'Overview',
             'eyebrow' => null,
             'heading' => $page->title ?? 'Overview',
-            'subheading' => null,
-            'body' => (string) $page->content,
-            'button_text' => null,
-            'button_url' => '#',
-            'items' => [],
+            'safe_body_html' => $sectionRegistry->sanitizeRichText((string) $page->content),
+            'alignment' => 'left',
+            'background_style' => 'surface',
         ],
     ])
 @endif
 
 @foreach ($normalizedSections as $section)
     @php
-        $component = in_array($section['component'], ['hero', 'cards', 'section'], true)
-            ? $section['component']
-            : 'section';
+        $componentView = $section['component_view']
+            ?? $sectionRegistry->resolveComponentView((string) ($section['type'] ?? 'fallback'));
     @endphp
-    @include($componentPrefix.'.'.$component, ['section' => $section])
+    @include($componentView, [
+        'section' => $section,
+        'resolvedTheme' => $resolvedTheme,
+        'website' => $website ?? null,
+    ])
 @endforeach

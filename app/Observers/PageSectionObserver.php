@@ -3,7 +3,9 @@
 namespace App\Observers;
 
 use App\Models\PageSection;
+use App\Services\PageResolutionService;
 use App\Services\PageSyncService;
+use App\Services\PublicSitePayloadService;
 
 class PageSectionObserver
 {
@@ -15,6 +17,9 @@ class PageSectionObserver
 
         if ($section->page) {
             $section->page->load('sections');
+            $websiteId = (int) $section->page->website_id;
+            app(PageResolutionService::class)->invalidateWebsitePageCache($websiteId);
+            app(PublicSitePayloadService::class)->invalidateWebsiteCache($websiteId);
             app(PageSyncService::class)->syncPageToTenant($section->page);
         }
     }
@@ -27,6 +32,9 @@ class PageSectionObserver
 
         if ($section->page) {
             $section->page->load('sections');
+            $websiteId = (int) $section->page->website_id;
+            app(PageResolutionService::class)->invalidateWebsitePageCache($websiteId);
+            app(PublicSitePayloadService::class)->invalidateWebsiteCache($websiteId);
             app(PageSyncService::class)->syncPageToTenant($section->page);
         }
     }

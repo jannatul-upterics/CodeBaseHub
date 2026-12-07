@@ -29,6 +29,11 @@ return [
     ],
 
     /**
+     * When true, public domain resolution requires Domain::verified_at to be non-null.
+     */
+    'require_verified_domain' => (bool) env('TENANCY_REQUIRE_VERIFIED_DOMAIN', false),
+
+    /**
      * Tenancy bootstrappers are executed when tenancy is initialized.
      * Their responsibility is making Laravel features tenant-aware.
      *

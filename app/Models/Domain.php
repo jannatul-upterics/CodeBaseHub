@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\DomainResolutionService;
 use Database\Factories\DomainFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -14,6 +15,10 @@ class Domain extends Model implements DomainContract
 {
     /** @use HasFactory<DomainFactory> */
     use CentralConnection, ConvertsDomainsToLowercase, HasFactory;
+
+    public const STATUS_ACTIVE = 1;
+
+    public const STATUS_INACTIVE = 0;
 
     public const PROTOCOL_HTTP = 'http';
 
@@ -125,5 +130,24 @@ class Domain extends Model implements DomainContract
     public function getUrlAttribute(): string
     {
         return $this->buildUrl();
+    }
+
+    /**
+     * Automatically invalidate cached domain resolution entries on domain changes.
+     */
+    protected static function booted(): void
+    {
+        static::saved(function (self $domain): void {
+            $resolver = app(DomainResolutionService::class);
+            $resolver->clearDomainCache($domain->domain);
+            $original = $domain->getOriginal('domain');
+            if ($original && $original !== $domain->domain) {
+                $resolver->clearDomainCache((string) $original);
+            }
+        });
+
+        static::deleted(function (self $domain): void {
+            app(DomainResolutionService::class)->clearDomainCache($domain->domain);
+        });
     }
 }

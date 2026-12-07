@@ -2,10 +2,12 @@
 
 namespace App\Services;
 
+use App\Exceptions\SyncConflictException;
 use App\Http\Middleware\TenantConnection;
 use App\Models\Metadata;
 use App\Models\Page;
 use App\Models\Website;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -43,8 +45,8 @@ class PageSyncService
     }
 
     /**
-     * Synchronize a central CodeBaseHub page into the website's tenant database.
-     * Used by the scheduled polling command.
+     * Synchronize a central CodeBaseHub page record (stdClass or Page model) into the website's tenant database.
+     * Supports creates, updates via central_page_id, legacy slug fallback, soft-deletes, sections, and metadata.
      */
     public function syncFromCodeBaseHub(object $centralRecord): bool
     {
@@ -52,71 +54,47 @@ class PageSyncService
             return true;
         }
 
-        return static::withoutSyncing(function () use ($centralRecord): bool {
-            $centralConn = TenantConnection::getCentralConnection();
-            $cbhDb = DB::connection($centralConn);
-            $website = isset($centralRecord->website_id)
-                ? $cbhDb->table('websites')->where('id', $centralRecord->website_id)->first()
-                : null;
-            if (! $website) {
-                Log::warning('Website not found in central DB during syncFromCodeBaseHub', [
-                    'central_page_id' => $centralRecord->id ?? null,
-                    'website_id' => $centralRecord->website_id ?? null,
-                ]);
-
-                return false;
-            }
-            // Prevent duplicate creation
-            $exists = Page::where('central_page_id', $centralRecord->id)->first();
-            if ($exists) {
-                return true;
-            }
-            // Create tenant page
-            $tenantPage = new Page([
-                'website_id' => $website->id,
-                'tenant_page_id' => $centralRecord->tenant_page_id ?? null,
-                'central_page_id' => $centralRecord->id,
-                'title' => $centralRecord->title,
-                'slug' => $centralRecord->slug,
-                'page_type' => $centralRecord->page_type,
-                'is_homepage' => (bool) $centralRecord->is_homepage,
-                'status' => (int) $centralRecord->status,
-                'content' => $centralRecord->content,
-                'meta_title' => $centralRecord->meta_title,
-                'meta_description' => $centralRecord->meta_description,
-                'canonical_url' => $centralRecord->canonical_url,
-                'og_image' => $centralRecord->og_image,
-                'sync_hash' => $centralRecord->sync_hash,
-                'sort_order' => $centralRecord->sort_order ?? 0,
-                'is_indexable' => $centralRecord->is_indexable ?? 1,
+        $centralConn = TenantConnection::getCentralConnection();
+        $websiteId = $centralRecord->website_id ?? null;
+        if (! $websiteId) {
+            Log::warning('Website ID missing during syncFromCodeBaseHub', [
+                'central_page_id' => $centralRecord->id ?? null,
             ]);
-            $tenantPage->timestamps = false;
-            $tenantPage->save();
-            // Update central record with tenant_page_id
-            $cbhDb->table('pages')->where('id', $centralRecord->id)->update(['tenant_page_id' => $tenantPage->id]);
 
-            // Sync sections
-            $sections = $cbhDb->table('page_sections')->where('page_id', $centralRecord->id)->orderBy('sort_order')->get();
-            foreach ($sections as $s) {
-                $tenantPage->sections()->create([
-                    'section_name' => $s->section_name,
-                    'section_type' => $s->section_type,
-                    'content' => $s->content,
-                    'sort_order' => $s->sort_order,
-                    'status' => $s->status,
-                ]);
-            }
-            // Sync metadata
-            $metadata = $cbhDb->table('metadata')->where('page_id', $centralRecord->id)->get();
-            foreach ($metadata as $m) {
-                $tenantPage->metadata()->create([
-                    'key' => $m->key,
-                    'value' => $m->value,
-                ]);
-            }
+            return false;
+        }
 
-            return true;
-        });
+        $website = Website::on($centralConn)
+            ->with('databaseConnection')
+            ->find((int) $websiteId);
+
+        if (! $website || ! $website->databaseConnection) {
+            Log::warning('Website or tenant DB connection not found during syncFromCodeBaseHub', [
+                'central_page_id' => $centralRecord->id ?? null,
+                'website_id' => $websiteId,
+            ]);
+
+            return false;
+        }
+
+        $centralPage = $centralRecord instanceof Page
+            ? $centralRecord
+            : Page::on($centralConn)->withTrashed()->find((int) ($centralRecord->id ?? 0));
+
+        if (! $centralPage) {
+            Log::warning('Central page record not found during syncFromCodeBaseHub', [
+                'central_page_id' => $centralRecord->id ?? null,
+                'website_id' => $website->id,
+            ]);
+
+            return false;
+        }
+
+        if ($centralPage->trashed()) {
+            return $this->deletePageFromTenant($centralPage, $website);
+        }
+
+        return $this->syncPageToTenant($centralPage, $website);
     }
 
     // The following methods are retained from the original service for future subtasks.
@@ -141,25 +119,27 @@ class PageSyncService
             return false;
         }
         try {
-            return static::withoutSyncing(function () use ($page): bool {
+            return static::withoutSyncing(function () use ($page, $website): bool {
                 $tenantDb = DB::connection('tenant');
                 if (! Schema::connection('tenant')->hasTable('pages')) {
                     Log::warning('Tenant database missing pages table', ['page_id' => $page->id]);
 
                     return false;
                 }
-                $page->load(['sections', 'metadata']);
+                $page->load(['sections', 'metadata', 'template']);
                 $pageMeta = $page->metadata->first();
                 $sectionsList = $page->sections->map(function ($s) {
                     return [
                         'id' => $s->id,
                         'section_name' => $s->section_name,
                         'section_type' => $s->section_type,
-                        'content' => is_array($s->content) ? $s->content : json_decode($s->content, true),
+                        'content' => is_array($s->content) ? $s->content : json_decode((string) $s->content, true),
                         'sort_order' => (int) $s->sort_order,
                         'status' => (int) $s->status,
                     ];
                 })->toArray();
+
+                $robots = $pageMeta?->robots ?: ($page->is_indexable !== false ? 'index, follow' : 'noindex, nofollow');
                 $syncHash = sha1(json_encode([
                     'title' => $page->title,
                     'slug' => $page->slug,
@@ -171,64 +151,171 @@ class PageSyncService
                     'meta_description' => $pageMeta?->meta_description ?? $page->meta_description,
                     'canonical_url' => $pageMeta?->canonical_url ?? $page->canonical_url,
                     'og_image' => $pageMeta?->og_image ?? $page->og_image,
+                    'robots' => $robots,
+                    'is_indexable' => $page->is_indexable !== false,
+                    'template_id' => $page->template_id,
                     'sections' => $sectionsList,
                 ]));
-                // Locate existing tenant page
-                $tenantQuery = $tenantDb->table('pages');
-                $existing = null;
-                if ($page->tenant_page_id) {
-                    $existing = (clone $tenantQuery)->where('id', $page->tenant_page_id)->first();
-                }
-                if (! $existing && Schema::connection('tenant')->hasColumn('pages', 'central_page_id')) {
-                    $existing = (clone $tenantQuery)->where('central_page_id', $page->id)->first();
-                }
-                if (! $existing) {
-                    $existing = (clone $tenantQuery)->where('slug', $page->slug)->first();
-                }
-                $tenantData = [
-                    'title' => $page->title,
-                    'slug' => $page->slug,
-                    'page_type' => $page->page_type ?: 'standard',
-                    'is_homepage' => $page->is_homepage ? 1 : 0,
-                    'status' => (int) $page->status,
-                    'sort_order' => (int) ($page->sort_order ?? 0),
-                    'is_indexable' => $page->is_indexable !== false ? 1 : 0,
-                    'updated_at' => now(),
-                ];
-                if (Schema::connection('tenant')->hasColumn('pages', 'central_page_id')) {
-                    $tenantData['central_page_id'] = $page->id;
-                }
-                if (Schema::connection('tenant')->hasColumn('pages', 'content')) {
-                    $tenantData['content'] = $page->content;
-                }
-                if (Schema::connection('tenant')->hasColumn('pages', 'meta_title')) {
-                    $tenantData['meta_title'] = $pageMeta?->meta_title ?? $page->meta_title;
-                }
-                if (Schema::connection('tenant')->hasColumn('pages', 'meta_description')) {
-                    $tenantData['meta_description'] = $pageMeta?->meta_description ?? $page->meta_description;
-                }
-                if (Schema::connection('tenant')->hasColumn('pages', 'canonical_url')) {
-                    $tenantData['canonical_url'] = $pageMeta?->canonical_url ?? $page->canonical_url;
-                }
-                if (Schema::connection('tenant')->hasColumn('pages', 'og_image')) {
-                    $tenantData['og_image'] = $pageMeta?->og_image ?? $page->og_image;
-                }
-                if (Schema::connection('tenant')->hasColumn('pages', 'sections_data')) {
-                    $tenantData['sections_data'] = json_encode($sectionsList);
-                }
-                if (Schema::connection('tenant')->hasColumn('pages', 'sync_hash')) {
-                    $tenantData['sync_hash'] = $syncHash;
-                }
-                if (Schema::connection('tenant')->hasColumn('pages', 'deleted_at')) {
-                    $tenantData['deleted_at'] = null;
-                }
-                if ($existing) {
-                    $tenantDb->table('pages')->where('id', $existing->id)->update($tenantData);
-                    $tenantPageId = $existing->id;
-                } else {
-                    $tenantData['created_at'] = now();
-                    $tenantPageId = $tenantDb->table('pages')->insertGetId($tenantData);
-                }
+
+                $tenantPageId = $tenantDb->transaction(function () use ($tenantDb, $page, $website, $pageMeta, $sectionsList, $robots, $syncHash): int {
+                    $tenantQuery = $tenantDb->table('pages');
+                    $existing = null;
+
+                    // 1. Match by central_page_id first
+                    $hasCentralPageCol = Schema::connection('tenant')->hasColumn('pages', 'central_page_id');
+                    if ($hasCentralPageCol) {
+                        $existing = (clone $tenantQuery)->where('central_page_id', $page->id)->first();
+                    }
+
+                    // 2. Match by mapped tenant_page_id
+                    if (! $existing && $page->tenant_page_id) {
+                        $existing = (clone $tenantQuery)->where('id', $page->tenant_page_id)->first();
+                    }
+
+                    // 3. Legacy fallback matching by slug when central_page_id is unmapped
+                    if (! $existing) {
+                        $slugQuery = (clone $tenantQuery)->where('slug', $page->slug);
+                        if ($hasCentralPageCol) {
+                            $slugQuery->where(function ($q) use ($page): void {
+                                $q->whereNull('central_page_id')->orWhere('central_page_id', $page->id);
+                            });
+                        }
+                        $existing = $slugQuery->first();
+                    }
+
+                    $tenantData = [
+                        'title' => $page->title,
+                        'slug' => $page->slug,
+                        'page_type' => $page->page_type ?: 'standard',
+                        'is_homepage' => $page->is_homepage ? 1 : 0,
+                        'status' => (int) $page->status,
+                        'sort_order' => (int) ($page->sort_order ?? 0),
+                        'is_indexable' => $page->is_indexable !== false ? 1 : 0,
+                        'updated_at' => now(),
+                    ];
+                    if (Schema::connection('tenant')->hasColumn('pages', 'website_id')) {
+                        $tenantData['website_id'] = $website->id;
+                    }
+                    if ($hasCentralPageCol) {
+                        $tenantData['central_page_id'] = $page->id;
+                    }
+                    if (Schema::connection('tenant')->hasColumn('pages', 'template_id')) {
+                        $tenantData['template_id'] = $page->template_id;
+                    }
+                    if (Schema::connection('tenant')->hasColumn('pages', 'template_slug')) {
+                        $tenantData['template_slug'] = $page->template?->slug;
+                    }
+                    if (Schema::connection('tenant')->hasColumn('pages', 'content')) {
+                        $tenantData['content'] = $page->content;
+                    }
+                    if (Schema::connection('tenant')->hasColumn('pages', 'meta_title')) {
+                        $tenantData['meta_title'] = $pageMeta?->meta_title ?? $page->meta_title;
+                    }
+                    if (Schema::connection('tenant')->hasColumn('pages', 'meta_description')) {
+                        $tenantData['meta_description'] = $pageMeta?->meta_description ?? $page->meta_description;
+                    }
+                    if (Schema::connection('tenant')->hasColumn('pages', 'canonical_url')) {
+                        $tenantData['canonical_url'] = $pageMeta?->canonical_url ?? $page->canonical_url;
+                    }
+                    if (Schema::connection('tenant')->hasColumn('pages', 'og_image')) {
+                        $tenantData['og_image'] = $pageMeta?->og_image ?? $page->og_image;
+                    }
+                    if (Schema::connection('tenant')->hasColumn('pages', 'sections_data')) {
+                        $tenantData['sections_data'] = json_encode($sectionsList);
+                    }
+                    if (Schema::connection('tenant')->hasColumn('pages', 'sync_hash')) {
+                        $tenantData['sync_hash'] = $syncHash;
+                    }
+                    if (Schema::connection('tenant')->hasColumn('pages', 'deleted_at')) {
+                        $tenantData['deleted_at'] = null;
+                    }
+
+                    if ($existing) {
+                        $tenantDb->table('pages')->where('id', $existing->id)->update($tenantData);
+                        $resolvedTenantPageId = (int) $existing->id;
+                    } else {
+                        $tenantData['created_at'] = now();
+                        $resolvedTenantPageId = (int) $tenantDb->table('pages')->insertGetId($tenantData);
+                    }
+
+                    // Sync sections to tenant if table exists
+                    if (Schema::connection('tenant')->hasTable('page_sections')) {
+                        $existingTenantSections = $tenantDb->table('page_sections')->where('page_id', $resolvedTenantPageId)->get();
+                        $activeCentralSectionIds = [];
+                        $hasCentralSectionCol = Schema::connection('tenant')->hasColumn('page_sections', 'central_section_id');
+                        $matchedIds = [];
+                        foreach ($page->sections as $sec) {
+                            $contentJson = is_array($sec->content) ? json_encode($sec->content) : (string) $sec->content;
+                            $secData = [
+                                'page_id' => $resolvedTenantPageId,
+                                'section_name' => $sec->section_name,
+                                'section_type' => $sec->section_type,
+                                'content' => $contentJson,
+                                'sort_order' => (int) $sec->sort_order,
+                                'status' => (int) $sec->status,
+                                'updated_at' => now(),
+                            ];
+                            if ($hasCentralSectionCol) {
+                                $secData['central_section_id'] = $sec->id;
+                            }
+                            $matching = null;
+                            if ($hasCentralSectionCol) {
+                                $matching = $existingTenantSections
+                                    ->whereNotIn('id', $matchedIds)
+                                    ->firstWhere('central_section_id', $sec->id);
+                            }
+                            if (! $matching) {
+                                $matching = $existingTenantSections
+                                    ->whereNotIn('id', $matchedIds)
+                                    ->firstWhere('section_name', $sec->section_name);
+                            }
+                            if ($matching) {
+                                $tenantDb->table('page_sections')->where('id', $matching->id)->update($secData);
+                                $matchedIds[] = $matching->id;
+                                $activeCentralSectionIds[] = $matching->id;
+                            } else {
+                                $secData['created_at'] = now();
+                                $newId = $tenantDb->table('page_sections')->insertGetId($secData);
+                                $matchedIds[] = $newId;
+                                $activeCentralSectionIds[] = $newId;
+                            }
+                        }
+                        $tenantDb->table('page_sections')
+                            ->where('page_id', $resolvedTenantPageId)
+                            ->whereNotIn('id', $activeCentralSectionIds)
+                            ->delete();
+                    }
+
+                    // Sync metadata if table exists
+                    if (Schema::connection('tenant')->hasTable('metadata')) {
+                        $metaData = [
+                            'page_id' => $resolvedTenantPageId,
+                            'meta_title' => $pageMeta?->meta_title ?? $page->meta_title,
+                            'meta_description' => $pageMeta?->meta_description ?? $page->meta_description,
+                            'canonical_url' => $pageMeta?->canonical_url ?? $page->canonical_url,
+                            'robots' => $robots,
+                            'og_image' => $pageMeta?->og_image ?? $page->og_image,
+                            'updated_at' => now(),
+                        ];
+                        if (Schema::connection('tenant')->hasColumn('metadata', 'website_id')) {
+                            $metaData['website_id'] = $website->id;
+                        }
+                        if (Schema::connection('tenant')->hasColumn('metadata', 'central_metadata_id')) {
+                            $metaData['central_metadata_id'] = $pageMeta?->id;
+                        }
+
+                        $existingMeta = $tenantDb->table('metadata')->where('page_id', $resolvedTenantPageId)->first();
+                        if ($existingMeta) {
+                            $tenantDb->table('metadata')->where('id', $existingMeta->id)->update($metaData);
+                        } else {
+                            $metaData['created_at'] = now();
+                            $tenantDb->table('metadata')->insert($metaData);
+                        }
+                    }
+
+                    return $resolvedTenantPageId;
+                });
+
                 // Update central mapping if needed
                 if ($page->tenant_page_id !== $tenantPageId || $page->sync_hash !== $syncHash) {
                     $page->timestamps = false;
@@ -237,62 +324,6 @@ class PageSyncService
                         'sync_hash' => $syncHash,
                     ]);
                     $page->timestamps = true;
-                }
-                // Sync sections to tenant if table exists
-                if (Schema::connection('tenant')->hasTable('page_sections')) {
-                    $existingTenantSections = $tenantDb->table('page_sections')->where('page_id', $tenantPageId)->get();
-                    $activeCentralSectionIds = [];
-                    foreach ($page->sections as $sec) {
-                        $contentJson = is_array($sec->content) ? json_encode($sec->content) : (string) $sec->content;
-                        $secData = [
-                            'page_id' => $tenantPageId,
-                            'section_name' => $sec->section_name,
-                            'section_type' => $sec->section_type,
-                            'content' => $contentJson,
-                            'sort_order' => (int) $sec->sort_order,
-                            'status' => (int) $sec->status,
-                            'updated_at' => now(),
-                        ];
-                        // Match by central_section_id if present or by name
-                        $matching = null;
-                        if (Schema::connection('tenant')->hasColumn('page_sections', 'central_section_id')) {
-                            $matching = $existingTenantSections->firstWhere('central_section_id', $sec->id);
-                        }
-                        if (! $matching) {
-                            $matching = $existingTenantSections->firstWhere('section_name', $sec->section_name);
-                        }
-                        if ($matching) {
-                            $tenantDb->table('page_sections')->where('id', $matching->id)->update($secData);
-                            $activeCentralSectionIds[] = $matching->id;
-                        } else {
-                            $secData['created_at'] = now();
-                            $newId = $tenantDb->table('page_sections')->insertGetId($secData);
-                            $activeCentralSectionIds[] = $newId;
-                        }
-                    }
-                    $tenantDb->table('page_sections')
-                        ->where('page_id', $tenantPageId)
-                        ->whereNotIn('id', $activeCentralSectionIds)
-                        ->delete();
-                }
-                // Sync metadata if table exists
-                if (Schema::connection('tenant')->hasTable('metadata')) {
-                    $metaData = [
-                        'page_id' => $tenantPageId,
-                        'meta_title' => $pageMeta?->meta_title ?? $page->meta_title,
-                        'meta_description' => $pageMeta?->meta_description ?? $page->meta_description,
-                        'canonical_url' => $pageMeta?->canonical_url ?? $page->canonical_url,
-                        'robots' => 'index, follow',
-                        'og_image' => $pageMeta?->og_image ?? $page->og_image,
-                        'updated_at' => now(),
-                    ];
-                    $existingMeta = $tenantDb->table('metadata')->where('page_id', $tenantPageId)->first();
-                    if ($existingMeta) {
-                        $tenantDb->table('metadata')->where('id', $existingMeta->id)->update($metaData);
-                    } else {
-                        $metaData['created_at'] = now();
-                        $tenantDb->table('metadata')->insert($metaData);
-                    }
                 }
 
                 return true;
@@ -466,19 +497,21 @@ class PageSyncService
     }
 
     /**
-     * Synchronize a page change from tenant back into CodeBaseHub.
+     * Synchronize a page change from tenant back into CodeBaseHub, enforcing ownership and conflict rules.
+     *
+     * @throws SyncConflictException
      */
-    public function syncFromTenant(Website $website, array|object $tenantData, string $action = 'save'): ?Page
+    public function syncFromTenant(Website $website, array|object $tenantData, string $action = 'save', bool $force = false): ?Page
     {
         $data = (array) $tenantData;
         $slug = (string) ($data['slug'] ?? '');
         $tenantId = $data['id'] ?? null;
         $centralPageId = $data['central_page_id'] ?? null;
-        if (empty($slug) && ! $tenantId && ! $centralPageId) {
+        if ($slug === '' && ! $tenantId && ! $centralPageId) {
             return null;
         }
 
-        return static::withoutSyncing(function () use ($website, $data, $slug, $tenantId, $centralPageId, $action): ?Page {
+        return static::withoutSyncing(function () use ($website, $data, $slug, $tenantId, $centralPageId, $action, $force): ?Page {
             $centralConn = TenantConnection::getCentralConnection();
             $query = Page::on($centralConn)->where('website_id', $website->id);
             $page = null;
@@ -488,17 +521,49 @@ class PageSyncService
             if (! $page && $tenantId) {
                 $page = (clone $query)->where('tenant_page_id', $tenantId)->first();
             }
-            if (! $page && $slug) {
+            if (! $page && $slug !== '') {
                 $page = (clone $query)->where('slug', $slug)->first();
             }
+
+            // Conflict protection: reject stale tenant timestamps trying to overwrite newer central updates
+            if ($page && ! $force && ! empty($data['updated_at']) && $page->updated_at) {
+                try {
+                    $incomingUpdatedAt = Carbon::parse((string) $data['updated_at']);
+                    if ($incomingUpdatedAt->lt($page->updated_at)) {
+                        Log::warning('Sync conflict detected during syncFromTenant: incoming tenant record is older than central page', [
+                            'website_id' => $website->id,
+                            'page_id' => $page->id,
+                            'incoming_updated_at' => $incomingUpdatedAt->toIso8601String(),
+                            'central_updated_at' => $page->updated_at->toIso8601String(),
+                        ]);
+
+                        throw new SyncConflictException(
+                            'Sync conflict: central page has newer updates than the incoming tenant payload.',
+                            [
+                                'page_id' => $page->id,
+                                'central_updated_at' => $page->updated_at->toIso8601String(),
+                                'incoming_updated_at' => $incomingUpdatedAt->toIso8601String(),
+                            ]
+                        );
+                    }
+                } catch (SyncConflictException $conflict) {
+                    throw $conflict;
+                } catch (Throwable) {
+                    // Ignore unparseable timestamp strings and continue cleanly
+                }
+            }
+
             if ($action === 'delete') {
                 if ($page) {
                     $page->delete();
+                    app(PageResolutionService::class)->invalidateWebsitePageCache((int) $website->id);
+                    app(PublicSitePayloadService::class)->invalidateWebsiteCache((int) $website->id);
                 }
 
                 return null;
             }
-            // Save (create or update)
+
+            // Save (create or update) while strictly locking central-owned website_id & existing template_id/master_page_id
             $isHomepage = ! empty($data['is_homepage']);
             if ($isHomepage) {
                 Page::on($centralConn)->where('website_id', $website->id)
@@ -506,27 +571,50 @@ class PageSyncService
                     ->where('is_homepage', true)
                     ->update(['is_homepage' => false]);
             }
+            $resolvedTemplateId = $page?->template_id ?? ($data['template_id'] ?? $website->template_id);
+            $metaPayload = isset($data['metadata']) && is_array($data['metadata']) ? $data['metadata'] : [];
+
+            $metaTitle = $metaPayload['meta_title'] ?? ($data['meta_title'] ?? $page?->meta_title);
+            $metaDesc = $metaPayload['meta_description'] ?? ($data['meta_description'] ?? $page?->meta_description);
+            $canonicalUrl = $metaPayload['canonical_url'] ?? ($data['canonical_url'] ?? $page?->canonical_url);
+            $ogImage = $metaPayload['og_image'] ?? ($data['og_image'] ?? $page?->og_image);
+            $robots = $metaPayload['robots'] ?? ($data['robots'] ?? 'index, follow');
+
             $pageFields = [
                 'website_id' => $website->id,
-                'tenant_page_id' => $tenantId,
-                'title' => $data['title'] ?? ucfirst(str_replace(['-', '_'], ' ', $slug)),
-                'slug' => $slug,
-                'page_type' => $data['page_type'] ?? 'standard',
+                'template_id' => $resolvedTemplateId,
+                'tenant_page_id' => $tenantId ?? $page?->tenant_page_id,
+                'title' => $data['title'] ?? ($page?->title ?? ucfirst(str_replace(['-', '_'], ' ', $slug))),
+                'slug' => $slug !== '' ? $slug : ($page?->slug ?? ''),
+                'page_type' => $data['page_type'] ?? ($page?->page_type ?? 'standard'),
                 'is_homepage' => $isHomepage,
-                'status' => $data['status'] ?? 1,
-                'content' => $data['content'] ?? null,
-                'meta_title' => $data['meta_title'] ?? null,
-                'meta_description' => $data['meta_description'] ?? null,
-                'canonical_url' => $data['canonical_url'] ?? null,
-                'og_image' => $data['og_image'] ?? null,
-                'sort_order' => $data['sort_order'] ?? 0,
-                'is_indexable' => $data['is_indexable'] ?? true,
-                'sync_hash' => $data['sync_hash'] ?? null,
+                'status' => array_key_exists('status', $data) ? (int) $data['status'] : ($page?->status ?? 1),
+                'content' => array_key_exists('content', $data) ? $data['content'] : $page?->content,
+                'meta_title' => $metaTitle,
+                'meta_description' => $metaDesc,
+                'canonical_url' => $canonicalUrl,
+                'og_image' => $ogImage,
+                'sort_order' => array_key_exists('sort_order', $data) ? (int) $data['sort_order'] : ($page?->sort_order ?? 0),
+                'is_indexable' => array_key_exists('is_indexable', $data) ? (bool) $data['is_indexable'] : ($page?->is_indexable ?? true),
+                'sync_hash' => $data['sync_hash'] ?? $page?->sync_hash,
             ];
             if ($page) {
                 $page->update($pageFields);
             } else {
                 $page = Page::on($centralConn)->create($pageFields);
+            }
+
+            if ($metaTitle !== null || $metaDesc !== null || $canonicalUrl !== null || $ogImage !== null || ! empty($metaPayload)) {
+                Metadata::on($centralConn)->updateOrCreate(
+                    ['website_id' => $website->id, 'page_id' => $page->id],
+                    [
+                        'meta_title' => $metaTitle,
+                        'meta_description' => $metaDesc,
+                        'canonical_url' => $canonicalUrl,
+                        'robots' => (string) $robots,
+                        'og_image' => $ogImage,
+                    ]
+                );
             }
 
             // Sync sections if provided
@@ -553,6 +641,9 @@ class PageSyncService
                     );
                 }
             }
+
+            app(PageResolutionService::class)->invalidateWebsitePageCache((int) $website->id);
+            app(PublicSitePayloadService::class)->invalidateWebsiteCache((int) $website->id);
 
             return $page;
         });

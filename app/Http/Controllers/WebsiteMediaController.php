@@ -5,11 +5,13 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreMediaRequest;
 use App\Models\Media;
 use App\Models\Website;
+use App\Services\StyleResolverService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
+use InvalidArgumentException;
 
 class WebsiteMediaController extends Controller
 {
@@ -64,24 +66,46 @@ class WebsiteMediaController extends Controller
         $altText = $request->input('alt_text');
 
         // Extract verified server mime type and size
-        $mimeType = $file->getMimeType();
-        $fileSize = $file->getSize();
+        $mimeType = (string) ($file->getMimeType() ?: $file->getClientMimeType() ?: 'application/octet-stream');
+        $fileSize = (int) $file->getSize();
         $originalName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
-        $extension = $file->guessExtension() ?? $file->getClientOriginalExtension();
+        $extension = strtolower((string) ($file->guessExtension() ?: $file->getClientOriginalExtension() ?: 'bin'));
 
         // Sanitize base name
-        $sanitizedName = Str::slug($originalName).'.'.$extension;
+        $sanitizedName = (Str::slug($originalName) ?: 'asset').'.'.$extension;
 
         // Categorize file type
         $imageMimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'];
         $fileType = in_array($mimeType, $imageMimes, true) ? 'image' : 'document';
 
-        // Store file safely under websites/{website_id}/media/
-        $storedPath = $file->store("websites/{$website->id}/media", 'public');
+        if ($extension === 'svg' || Str::contains($mimeType, 'svg')) {
+            try {
+                $styleResolver = app(StyleResolverService::class);
+                $sanitizedSvg = $styleResolver->sanitizeSvgContent((string) file_get_contents($file->getRealPath()));
+                if ($sanitizedSvg === null) {
+                    throw new InvalidArgumentException('Uploaded SVG file contains unsafe or invalid markup.');
+                }
+
+                $storedPath = "websites/{$website->id}/media/".(Str::slug($originalName) ?: 'svg').'-'.Str::lower(Str::random(12)).'.svg';
+                Storage::disk('public')->put($storedPath, $sanitizedSvg);
+                $mimeType = 'image/svg+xml';
+                $fileSize = strlen($sanitizedSvg);
+                $fileType = 'image';
+            } catch (InvalidArgumentException $e) {
+                return redirect()
+                    ->back()
+                    ->withErrors(['file' => $e->getMessage()]);
+            }
+        } else {
+            // Store file safely under websites/{website_id}/media/
+            $storedPath = $file->store("websites/{$website->id}/media", 'public');
+        }
 
         $website->media()->create([
             'file_name' => $sanitizedName,
+            'original_name' => $file->getClientOriginalName(),
             'file_path' => $storedPath,
+            'disk' => 'public',
             'file_type' => $fileType,
             'mime_type' => $mimeType,
             'file_size' => $fileSize,
@@ -130,13 +154,24 @@ class WebsiteMediaController extends Controller
         }
 
         $name = $media->file_name;
-
-        // Safe storage cleanup
-        if ($media->file_path && Storage::disk('public')->exists($media->file_path)) {
-            Storage::disk('public')->delete($media->file_path);
-        }
+        $filePath = $media->file_path;
+        $disk = $media->disk ?: 'public';
 
         $media->delete();
+
+        if ($filePath) {
+            $stillReferencedByMedia = Media::where('file_path', $filePath)->exists();
+            if (! $stillReferencedByMedia) {
+                if ($disk === 'public') {
+                    $normalized = Str::startsWith(ltrim($filePath, '/'), 'storage/')
+                        ? ltrim($filePath, '/')
+                        : 'storage/'.ltrim($filePath, '/');
+                    app(StyleResolverService::class)->deleteStoredAssetIfUnused($normalized);
+                } elseif (Storage::disk($disk)->exists($filePath)) {
+                    Storage::disk($disk)->delete($filePath);
+                }
+            }
+        }
 
         return redirect()
             ->route('websites.media.index', $website)
